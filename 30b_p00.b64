@@ -1,0 +1,378 @@
+﻿$ErrorActionPreference = 'Continue'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$APP = 'C:\apps\rpq'
+$PARTS = @(
+  'PLACEHOLDER'
+)
+$ISB64 = $true
+$ZIP = 'C:\upd_ak.zip'
+$SHA = 'E98433A02C7A425B3FA89A228A3CDC1564C8CC8E4476296E2B45BC7972A21B89'
+$BAK = Join-Path $APP ('bak_' + (Get-Date -Format 'yyyyMMdd_HHmm'))
+Write-Output ("URL_CHECK=" + $PARTS.Count + " part(s) b64=" + $ISB64)
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+# 20261130b: 升级包已由 GitHub API 分片下载并 SHA 校验到 C:\apps\rpq\_u30b.zip，直接复用
+Copy-Item 'C:\apps\rpq\_u30b.zip' $ZIP -Force
+$h = (Get-FileHash $ZIP -Algorithm SHA256).Hash
+Write-Output ("ZIP bytes=" + (Get-Item $ZIP).Length + " sha=" + $h)
+if ($h -ne $SHA) { Write-Output 'HASH_MISMATCH'; exit 1 }
+New-Item -ItemType Directory -Path $BAK -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $BAK 'assets') -Force | Out-Null
+$files = @('server.js','index.html','xlsx-lite.js','package.json','assets\app.js','assets\store.js','assets\style.css','assets\qrcode.js')
+foreach ($f in $files) { $src = Join-Path $APP $f; if (Test-Path $src) { Copy-Item $src (Join-Path $BAK $f) -Force } }
+Copy-Item (Join-Path $APP 'data.json') (Join-Path $BAK 'data.json.bak') -Force
+foreach ($n in @('vouchers.json','abnormal.json','sales_targets.json','sales_deals.json')) { $s = Join-Path $APP $n; if (Test-Path $s) { Copy-Item $s (Join-Path $BAK ($n + '.bak')) -Force } }
+Write-Output ("BACKUP " + $BAK)
+schtasks /End /TN "RPQ80KeepAlive" 2>&1 | Out-Null
+Start-Sleep -Milliseconds 400
+schtasks /Change /TN "RPQ80KeepAlive" /DISABLE 2>&1 | Out-Null
+Start-Sleep -Milliseconds 400
+Get-Process node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 2
+Expand-Archive -Path $ZIP -DestinationPath $APP -Force
+$expect = @{
+  'server.js' =       '4810382D58435F36AAC1145275053AB954000DD8D8285EBA4596BC89C6156F59'
+  'index.html' =      '7782FEEB2511ABBEDF05E79F1297C1F2EC247E8DB62E93546FDA1B2B293FC80D'
+  'package.json' =    'C0AA78AB9C056FD3AB4167944A4451E993BF55D8E1FC1E2A8A66C4FE59390EBC'
+  'xlsx-lite.js' =    '2F8680A0E1A7D5440870A1F9425403D5DBAC1C21EBC76692EFCB1D0124D52351'
+  'assets\app.js' =   '98EE56383D868ADBE8FA88979D017D914CED4D0BC448CD2F10427EAA09CB1AE6'
+  'assets\qrcode.js' = 'D10BA75C6F406F2FCCABEE12D4DBC57E83ADCB4D2DF8748A5CD1B1334C7F5310'
+  'assets\store.js' = '98979AB60E5785AD765AF687BD8CCD1AE62F04F3E0525DF41453E7E440BA6DFA'
+  'assets\style.css' = '4838F33E855FF68C59B685CCD00C7B4A77B3520559C1A432DE8104D1C8245B20'
+}
+$ok = 0; $bad = 0
+foreach ($f in $files) {
+  $a = (Get-FileHash (Join-Path $APP $f) -Algorithm SHA256).Hash
+  if ($a -eq $expect[$f]) { $ok++; Write-Output "  OK   $f" } else { $bad++; Write-Output "  DIFF $f  $a" }
+}
+Write-Output "HASH ok=$ok bad=$bad"
+schtasks /Change /TN "RPQ80KeepAlive" /ENABLE 2>&1 | Out-Null
+Start-Sleep -Seconds 1
+schtasks /Run /TN "RPQ80KeepAlive" 2>&1 | Out-Null
+Start-Sleep -Seconds 4
+schtasks /Run /TN "RedPacketConsole" 2>&1 | Out-Null
+Start-Sleep -Seconds 6
+for ($i=0; $i -lt 12; $i++) {
+  try {
+    $r = Invoke-WebRequest -Uri 'http://127.0.0.1/api/health' -UseBasicParsing -TimeoutSec 5
+    Write-Output ("HEALTH " + $r.StatusCode + " " + $r.Content)
+    break
+  } catch { Start-Sleep -Seconds 3 }
+}
+$home1 = Invoke-WebRequest -Uri 'http://127.0.0.1/' -UseBasicParsing -TimeoutSec 8
+Write-Output ("VER_20261130b=" + $home1.Content.Contains('20261130b'))
+Write-Output ("VER_OLD_30a_GONE=" + (-not $home1.Content.Contains('?v=20261130a')))
+Write-Output ("VER_OLD_26d_GONE=" + (-not $home1.Content.Contains('?v=20261126d')))
+Write-Output ("VER_OLD_26a_GONE=" + (-not $home1.Content.Contains('?v=20261126a')))
+Write-Output ("VER_OLD_24c_GONE=" + (-not $home1.Content.Contains('?v=20261124c')))
+Write-Output ("VER_OLD_24b_GONE=" + (-not $home1.Content.Contains('?v=20261124b')))
+Write-Output ("VER_OLD_24a_GONE=" + (-not $home1.Content.Contains('?v=20261124a')))
+Write-Output ("VER_OLD_20h_GONE=" + (-not $home1.Content.Contains('?v=20261120h')))
+Write-Output ("VER_OLD_20g_GONE=" + (-not $home1.Content.Contains('?v=20261120g')))
+Write-Output ("VER_OLD_20f_GONE=" + (-not $home1.Content.Contains('?v=20261120f')))
+Write-Output ("VER_OLD_20b_GONE=" + (-not $home1.Content.Contains('?v=20261120b')))
+Write-Output ("VER_OLD_20a_GONE=" + (-not $home1.Content.Contains('?v=20261120a')))
+Write-Output ("VER_OLD_23c_GONE=" + (-not $home1.Content.Contains('?v=20261023c')))
+Write-Output ("VER_OLD_23b_GONE=" + (-not $home1.Content.Contains('20261023b')))
+Write-Output ("VER_OLD_a_GONE_23=" + (-not $home1.Content.Contains('?v=20261023a')))
+Write-Output ("VER_OLD_c_GONE_19=" + (-not $home1.Content.Contains('?v=20261019c')))
+Write-Output ("VER_OLD_b_GONE_19=" + (-not $home1.Content.Contains('?v=20261019b')))
+Write-Output ("VER_OLD_a_GONE_19=" + (-not $home1.Content.Contains('?v=20261019a')))
+Write-Output ("VER_OLD_GONE_16b=" + (-not $home1.Content.Contains('?v=20261016b')))
+Write-Output ("VER_OLD_GONE_16a=" + (-not $home1.Content.Contains('?v=20261016a')))
+Write-Output ("VER_OLD_b_GONE_15b=" + (-not $home1.Content.Contains('?v=20261015b')))
+Write-Output ("VER_OLD_d_GONE_14d=" + (-not $home1.Content.Contains('?v=20261014d')))
+Write-Output ("VER_OLD_a_GONE_15a=" + (-not $home1.Content.Contains('?v=20261015a')))
+Write-Output ("VER_OLD_b_GONE_14b=" + (-not $home1.Content.Contains('?v=20261014b')))
+Write-Output ("VER_OLD_a_GONE_14a=" + (-not $home1.Content.Contains('?v=20261014a')))
+Write-Output ("VER_OLD_b_GONE_12=" + (-not $home1.Content.Contains('?v=20261012b')))
+Write-Output ("VER_OLD_a_GONE_12=" + (-not $home1.Content.Contains('?v=20261012a')))
+Write-Output ("VER_OLD_c_GONE=" + (-not $home1.Content.Contains('?v=20261009c')))
+Write-Output ("VER_OLD_d_GONE=" + (-not $home1.Content.Contains('?v=20260930d')))
+Write-Output ("VER_OLD_b_GONE=" + (-not $home1.Content.Contains('?v=20260930b')))
+Write-Output ("VER_OLD_a_GONE=" + (-not $home1.Content.Contains('?v=20260930a')))
+Write-Output ("VER_OLD_29b_GONE=" + (-not $home1.Content.Contains('?v=20260929b')))
+Write-Output ("VER_OLD_v_GONE=" + (-not $home1.Content.Contains('?v=20260923v')))
+# ---- 20261023a：登录页标题中性化 + 业务改名（旧词清零）----
+#   ① 标题必须是中性名「运营工作台」：浏览器标签与微信分享卡片都会读它，不能暴露业务含义
+Write-Output ("HTML_TITLE_NEUTRAL=" + $home1.Content.Contains('<title>运营工作台</title>'))
+#   ② 登录框下方必须有主体声明（一行小字，降低被判为钓鱼页的概率）
+Write-Output ("HTML_LOGIN_NOTE=" + $home1.Content.Contains('仅供内部员工使用'))
+#   ③ 页面上必须看不到旧业务词（新词「抵扣券」必须出现）
+Write-Output ("HTML_BIZ_NEW=" + $home1.Content.Contains('抵扣券'))
+Write-Output ("HTML_BIZ_OLD_GONE=" + (-not $home1.Content.Contains('红包')))
+# ---- 20261023b：库存口径统一为「剩余库存」（⚠️20261023c 又修正为：stock 本身就是剩余，
+#      不再做 stock − claimed；下面的探针已于 c 版同步改写，名字保留是为了对比历史输出）----
+#   ① 三张表头都换成「剩余库存」：顾问分析表 / 管理分析表 / 门店总表，一个都不能漏
+$thLeft = ([regex]::Matches($home1.Content, [regex]::Escape('<th>剩余库存</th>'))).Count
+Write-Output ("HTML_TH_LEFT_COUNT3=" + ($thLeft -eq 3) + "  count=" + $thLeft)
+#   ② 导入口径说明要把三个口径一次说清（剩余库存 / 已领取 / 分配总量），避免看表的人自己去猜
+Write-Output ("HTML_CALIBER_NOTE=" + $home1.Content.Contains('剩余库存</b>=这家店<b>现在还剩多少</b>'))
+Write-Output ("HTML_CALIBER_STOCK_COL_GONE=" + (-not $home1.Content.Contains('库存列（分配总量）')))
+Write-Output ("HTML_CALIBER_TOTAL_NOTE=" + $home1.Content.Contains('<b>分配总量</b>=剩余库存 + 已领取'))
+#   ③ 反面：旧标签「库存总量」只剩分析卡那一个，明细/表头里不许再出现裸「库存」列名
+Write-Output ("HTML_BARE_STOCK_TH_GONE=" + (-not $home1.Content.Contains('<th>库存</th>')))
+$app1 = Invoke-WebRequest -Uri 'http://127.0.0.1/assets/app.js' -UseBasicParsing -TimeoutSec 8
+$st1 = Invoke-WebRequest -Uri 'http://127.0.0.1/assets/store.js' -UseBasicParsing -TimeoutSec 8
+# ---- 本次（20260930a）：生成记录 / 溯源查询 展示顾问「大区 / 小区」 ----
+#    ① 生成记录表头：顾问之后紧跟大区、小区（顺序错了就等于「大区小区混着看」）
+Write-Output ("HTML_TH_ADVISOR_GEO=" + $home1.Content.Contains('<th>时间</th><th>顾问</th><th>大区</th><th>小区</th>'))
+Write-Output ("HTML_SEARCH_GEO=" + $home1.Content.Contains('搜索姓名 / 工号 / 大区 / 小区 / 品牌'))
+# ---- 20261012a（上一版，仍然守卫）：二维码有效期新增「12 小时」档位（720 分钟） ----
+#    ① 顾问端与管理端**各一个**（共 2 个）data-min="720" 的档位按钮
+$dur720 = ([regex]::Matches($home1.Content, [regex]::Escape('data-min="720">12 小时'))).Count
+Write-Output ("HTML_DUR_12H_COUNT2=" + ($dur720 -eq 2) + "  count=" + $dur720)
+#    ② 顺序：12 小时排在 8 小时之后（档位按时长递增，别插到前面去）
+Write-Output ("HTML_DUR_12H_AFTER_8H=" + ($home1.Content.IndexOf('data-min="480">8 小时') -ge 0 -and $home1.Content.IndexOf('data-min="480">8 小时') -lt $home1.Content.IndexOf('data-min="720">12 小时')))
+#    ③ 反面：不要出现「12 小时」的错别字写法（半角/空格不一致会导致筛选与文案对不上）
+Write-Output ("HTML_DUR_12H_WORD=" + $home1.Content.Contains('>12 小时<'))
+#    ② 前端：导出列顺序、溯源两格、审计两表、未填占位
+Write-Output ("APP_EXPORT_GEO=" + $app1.Content.Contains("'生成时间', '顾问姓名', '工号', '大区', '小区', '品牌'"))
+Write-Output ("APP_TRACE_GEO=" + ($app1.Content.Contains("traceCell('大区'") -and $app1.Content.Contains("traceCell('小区'")))
+# ---- 本次（20261009a）：可疑二维码排查列表不再展示手机号列（隐私收敛） ----
+#    ① 顾问汇总表头：手机号列已移除，顾问之后直接跟大区、小区
+Write-Output ("APP_AUDIT_GEO=" + ($app1.Content.Contains('<th>工号</th><th>大区</th><th>小区</th><th>可疑码数</th>') -and $app1.Content.Contains('<th>顾问</th><th>大区</th><th>小区</th><th>品牌</th>')))
+#    ② 反向：手机号这个字面量不应再出现在审计两张表的表头里（避免被改回去）
+Write-Output ("APP_AUDIT_NO_PHONE=" + (-not $app1.Content.Contains('<th>手机号</th><th>大区</th>')))
+#    ③ CSV 导出列：手机号已移除（生成时间→顾问姓名→工号→大区→小区…）
+Write-Output ("APP_AUDIT_EXPORT_GEO=" + $app1.Content.Contains("'工号', '大区', '小区'"))
+# ---- 本次（20260930b）：生成记录新增「大区 / 小区」下拉筛选（大区→小区联动） ----
+#    ① 两个下拉控件在页面上
+Write-Output ("HTML_LOG_REGION_PICK=" + $home1.Content.Contains('id="logRegionFilter"'))
+Write-Output ("HTML_LOG_DISTRICT_PICK=" + $home1.Content.Contains('id="logDistrictFilter"'))
+#    ② 前端：候选值回填 + 联动 + 参数下发 + 重置
+Write-Output ("APP_GEO_FILL=" + $app1.Content.Contains('function fillGeoOptions(env)'))
+Write-Output ("APP_GEO_SYNC=" + $app1.Content.Contains('function syncDistrictOptions()'))
+Write-Output ("APP_GEO_PARAM=" + ($app1.Content.Contains('p.region = rg') -and $app1.Content.Contains('p.district = dt')))
+#    （重置清空那两个下拉用到 $('id') 字面量，PS 双引号里会被当子表达式，这里只守联动调用点）
+Write-Output ("APP_GEO_SYNC_CALL=" + $app1.Content.Contains('syncDistrictOptions();'))
+#    ③ 单机镜像同口径
+Write-Output ("STORE_GEO_FACETS=" + $st1.Content.Contains('function localGeoFacets(d, list)'))
+Write-Output ("STORE_GEO_FILTER=" + $st1.Content.Contains('wantRegion === GEO_NONE_KEY'))
+Write-Output ("STORE_GEO_NONE_KEY=" + $st1.Content.Contains("var GEO_NONE_KEY = '__none__'"))
+#    ③ 单机镜像同口径（漏一边就会出现「服务器模式有、单机模式没有」）
+Write-Output ("STORE_LOG_GEO=" + ($st1.Content.Contains('function logGeoLocal(d, u)') -and $st1.Content.Contains('regionFromStoresLocal(d, u)')))
+Write-Output ("STORE_SEARCH_GEO=" + $st1.Content.Contains('g.region.indexOf(q)'))
+Write-Output ("STORE_ROW_GEO=" + ($st1.Content.Contains('c.region = gg.region') -and $st1.Content.Contains('c.district = gg.district')))
+# ---- 本次（u）改动：放开后还写着「由资格名单决定」的提示已改成只报数量 ----
+Write-Output ("APP_TIP_NO_WHITELIST=" + (-not $app1.Content.Contains('由品牌管理里的门店ID 资格名单决定')))
+Write-Output ("APP_TIP_COUNT=" + $app1.Content.Contains('家门店可出码'))
+Write-Output ("APP_SEARCH_NO_WHITELIST=" + (-not $app1.Content.Contains('不在本活动的参与名单内')))
+# ---- 本次（20260929a）：活动只手动创建 + 认不出按品牌归类 + 乱码根治 ----
+#    ① 预览区新增「文件编码」下拉与「统一指定品牌/活动」下拉（HTML 里必须有这四个 id）
+Write-Output ("HTML_SM_ENC=" + $home1.Content.Contains('id="smEnc"'))
+Write-Output ("HTML_SM_BRAND_PICK=" + $home1.Content.Contains('id="smBrandPick"'))
+Write-Output ("HTML_SM_ACT_PICK=" + $home1.Content.Contains('id="smActPick"'))
+Write-Output ("HTML_SM_GARBLED_WARN=" + $home1.Content.Contains('id="smGarbledWarn"'))
+Write-Output ("HTML_SM_ENC_NOTE=" + $home1.Content.Contains('id="smEncNote"'))
+#    ② 一键修乱码入口
+Write-Output ("HTML_BTN_FIX_MOJIBAKE=" + $home1.Content.Contains('id="btnStoreFixMojibake"'))
+#    ③ 前端：换编码重解析、品牌联动带活动、导入带 forceBrandId/forceActivityId
+Write-Output ("APP_PARSE_STORE_FILE=" + $app1.Content.Contains('function parseStoreFile'))
+Write-Output ("APP_FILL_BRAND_PICK=" + ($app1.Content.Contains('function fillBrandPick') -and $app1.Content.Contains('function fillActPick')))
+Write-Output ("APP_FORCE_BRAND=" + ($app1.Content.Contains('forceBrandId') -and $app1.Content.Contains('forceActivityId')))
+Write-Output ("APP_FIX_MOJIBAKE_BTN=" + $app1.Content.Contains("'btnStoreFixMojibake'"))
+Write-Output ("APP_GARBLED_HINT=" + $app1.Content.Contains('garbledInDb'))
+#    ④ store.js：门店/顾问导入**不再**自动新建活动（这是乱码活动的根因，必须守住）。
+#       全库只剩 1 处自动建活动 —— 品牌管理的「品牌-活动表导入」，那是手动创建的合法入口。
+$actNewCount = ([regex]::Matches($st1.Content, [regex]::Escape("act = { id: 'act_'"))).Count
+Write-Output ("STORE_ACT_AUTOCREATE_ONLY_1=" + ($actNewCount -eq 1) + "  count=" + $actNewCount)
+Write-Output ("STORE_FORCE_ACT=" + ($st1.Content.Contains('if (forceAct)') -and $st1.Content.Contains('forceActivityId')))
+Write-Output ("STORE_PARSE_ENC=" + $st1.Content.Contains("encoding: encoding || 'auto'"))
+# ---- 本次（20260929b）：品牌和活动是同一个病根 —— 导入也不许再自动建品牌 ----
+#    线上实测：库存表里那几行乱码品牌名被各建成一个空品牌，还把门店挂了进去。
+#    ① 正面：新增「清理乱码空品牌」入口（HTML 按钮 + 前端绑定 + 两个服务端函数 + 接口）
+Write-Output ("HTML_BTN_GHOST=" + $home1.Content.Contains('id="btnFixGhostBrands"'))
+Write-Output ("APP_GHOST_BIND=" + $app1.Content.Contains("'btnFixGhostBrands'"))
+Write-Output ("APP_GHOST_MSG_OLD_GONE=" + (-not $app1.Content.Contains('清理乱码空品牌')))
+Write-Output ("STORE_GHOST_API=" + $st1.Content.Contains('/api/admin/fix-ghost-brands'))
+#    ② 导入结果要把「没匹配上的品牌名」报出来（不新建 ≠ 不吭声）
+Write-Output ("APP_UNMATCHED_BRANDS=" + $app1.Content.Contains('unmatchedBrandsCount'))
+Write-Output ("STORE_NO_AUTOCREATE_BRAND=" + (-not ($st1.Content.Contains('if (brandName && !brand && opts.autoCreate') -or $st1.Content.Contains('if (!brand && opts.autoCreate !== false)'))))
+#    ③ 反面：全库自动建品牌/建活动的入口必须各只剩 1 处（品牌管理的手动创建入口）
+$bPush = ([regex]::Matches($st1.Content, [regex]::Escape('d.brands.push(brand)'))).Count
+Write-Output ("STORE_BRAND_AUTOCREATE_ONLY_1=" + ($bPush -eq 1) + "  count=" + $bPush)
+# ---- 本次（20260930c）：数据分析的品牌维度必须与品牌管理对齐 ----
+#    病根：品牌维度的分组名取自记录上的 brandName 副本（品牌删了副本还在），
+#    线上实测品牌管理 3 个品牌、数据分析却显示 6 个（乱码副本变成第 4、5、6 个「品牌」）。
+#    ① 按钮从「只清空壳」扩成「空壳 + 残影」（只读体检 → 二次确认 → 才动数据）
+Write-Output ("HTML_BTN_GHOST_C=" + $home1.Content.Contains('清理品牌空壳 / 残影'))
+Write-Output ("APP_GHOST_DANGLING_UI=" + ($app1.Content.Contains('rep.dangling') -and $app1.Content.Contains('没有发现空壳品牌或品牌残影')))
+Write-Output ("APP_GHOST_CONFIRM_C=" + $app1.Content.Contains('清理品牌空壳与残影'))
+Write-Output ("APP_GHOST_PLAN_3STATE=" + ($app1.Content.Contains('删掉重复残影') -and $app1.Content.Contains('认不出，不动')))
+Write-Output ("APP_GHOST_TOAST_C=" + $app1.Content.Contains('已删空品牌 '))
+#    ② store.js 镜像：残影清理也要能在单机模式下跑（否则单机模式清不掉，脏数据继续进统计）
+Write-Output ("STORE_GHOST_TARGET_LOCAL=" + $st1.Content.Contains('function ghostBrandTargetLocal(list)'))
+Write-Output ("STORE_GHOST_PICK_ACT=" + $st1.Content.Contains('function pickDefaultActLocal(brand, d, storeId)'))
+Write-Output ("STORE_GHOST_DANGLING=" + ($st1.Content.Contains('var dPlan = []') -and $st1.Content.Contains('dangling: {')))
+#    ⚠️镜像的去重写法与服务端**不同**（不是倒序 splice，而是 filter + drops 映射）——
+#      语义一样，但探针必须按各自的真实写法断言，否则部署后才报 False（本文件用
+#      _verify/_chk_probe_strings.js 离线校对过一遍才对上）。
+Write-Output ("STORE_GHOST_DEDUP=" + ($st1.Content.Contains('var drops = {};') -and $st1.Content.Contains("if (drops[String(s.id || '')]) { dropped++; return false; }")))
+#    ③ 导入不再产重复门店 + 认不出品牌时保留原归属（残影的源头就在这里）
+Write-Output ("STORE_IMPORT_LOOKUP_FREEBRAND=" + $st1.Content.Contains('advisor.id && String(x.storeId).trim() === storeId; })[0] || null;'))
+Write-Output ("STORE_IMPORT_KEEP_ORIG=" + ($st1.Content.Contains('if (brandId || !s.brandId) { s.brandId = brandId; s.brandName = brandLabel; }') -and $st1.Content.Contains('if (activityId || !s.activityId) { s.activityId = activityId; s.activityName = activityLabel; }')))
+# ⚠️ 服务端（$sv）的探针不能写在这里 —— 「$sv = Get-Content ... server.js」定义在本文末尾，
+#    PowerShell 是顺序执行的，提前引用会拿到 $null（踩过：报 InvokeMethodOnNull 一整屏）。
+#    ⚠️这段注释里**不要写反引号**：整段 ps1 是一个 JS 模板字符串，反引号会把模板提前闭合
+#      （踩过：本文件直接 SyntaxError，报在注释那一行，看着完全不像语法错误的地方）。
+#    SRV_* 那几条统一放在 $sv 定义之后，见文件末尾「20260930a 服务端探针」。
+# ---- t 版那两组（卡点已拆 / 名单仍在）继续守，防止 u 版把 t 的能力带回去 ----
+# ---- 本次改动：概览页「今日核销二维码 / 累计核销二维码」（标签在 app.js 里，HTML 里没有） ----
+Write-Output ("APP_OV_REDEEM_TODAY=" + $app1.Content.Contains('今日核销二维码'))
+Write-Output ("APP_OV_REDEEM_TOTAL=" + $app1.Content.Contains('累计核销二维码'))
+Write-Output ("APP_OV_REDEEM_AFTER_GEN=" + (($app1.Content.IndexOf('累计生成记录') -ge 0) -and ($app1.Content.IndexOf('今日核销二维码') -gt $app1.Content.IndexOf('累计生成记录'))))
+# ---- 上一版能力不能被带回去：扫码额度 ----
+Write-Output ("HTML_SCAN_LIMIT_CARD=" + $home1.Content.Contains('选择可扫描次数'))
+Write-Output ("HTML_SCAN_LIMIT_TABS=" + $home1.Content.Contains('id="scanLimitTabs"'))
+Write-Output ("HTML_A_SCAN_LIMIT_TABS=" + $home1.Content.Contains('id="aScanLimitTabs"'))
+Write-Output ("HTML_LIMIT_UNLIMITED=" + $home1.Content.Contains('不限次数'))
+Write-Output ("HTML_LOG_QUOTA_TH=" + $home1.Content.Contains('<th>额度</th>'))
+Write-Output ("APP_SCAN_LIMIT_BIND=" + ($app1.Content.Contains('scanLimitTabs') -and $app1.Content.Contains('aScanLimitTabs')))
+Write-Output ("APP_LIMIT_TEXT=" + $app1.Content.Contains('function limitText'))
+Write-Output ("APP_SET_LOG_QUOTA=" + $app1.Content.Contains('setLogQuota'))
+Write-Output ("APP_RESET_QUOTA_PERM=" + $app1.Content.Contains('resetQuota: function (p)'))
+Write-Output ("STORE_LOCAL_QUOTA=" + ($st1.Content.Contains('function localNormScanLimit') -and $st1.Content.Contains('function localQuotaLeft') -and $st1.Content.Contains('function localQuotaOut')))
+Write-Output ("STORE_QUOTA_API=" + $st1.Content.Contains('/api/admin/logs/quota'))
+# ---- 再上一版能力也不能被带回去 ----
+Write-Output ("HTML_LOG_FROM=" + $home1.Content.Contains('id="logFrom"'))
+Write-Output ("HTML_LOG_TO=" + $home1.Content.Contains('id="logTo"'))
+Write-Output ("HTML_LOG_QUICK=" + $home1.Content.Contains('id="logQuickRange"'))
+Write-Output ("HTML_CLEAR_PERM=" + $home1.Content.Contains('data-perm="clearStores"'))
+Write-Output ("HTML_DUR_CUSTOM_GONE=" + (-not $home1.Content.Contains('dur-custom')))
+Write-Output ("HTML_ADUR_NUM_GONE=" + (-not $home1.Content.Contains('aDurNum')))
+Write-Output ("HTML_GEN_BTN=" + $home1.Content.Contains('btnGenerate'))
+Write-Output ("HTML_ADMIN_GEN_BTN=" + $home1.Content.Contains('btnAdminGenerate'))
+Write-Output ("HTML_LOGSTATS_BOX=" + $home1.Content.Contains('logStats'))
+Write-Output ("APP_NEED_STORE_PICK=" + $app1.Content.Contains('function needStorePick'))
+Write-Output ("APP_DAY_FILTER=" + $app1.Content.Contains('function applyQuickRange'))
+Write-Output ("APP_BIND_STORE_PERM=" + $app1.Content.Contains('bindStorePermActions'))
+Write-Output ("APP_CUSTOM_MINUTES_GONE=" + (-not $app1.Content.Contains('customMinutes')))
+Write-Output ("STORE_LOCAL_DAY_EDGE=" + $st1.Content.Contains('function localDayEdgeMs'))
+Write-Output ("STORE_LOCAL_FORQR=" + $st1.Content.Contains('localStoresForQr'))
+Write-Output ("STORE_LOCAL_LONGLIVE=" + $st1.Content.Contains('localIsLongLive'))
+$cs1 = Invoke-WebRequest -Uri 'http://127.0.0.1/assets/style.css' -UseBasicParsing -TimeoutSec 8
+Write-Output ("CSS_GEN_BTN=" + $cs1.Content.Contains('.btn-generate'))
+# 20261023a：登录页主体声明的那条样式必须在（不然提示行会跟着 .hint 变红字）
+Write-Output ("CSS_LOGIN_NOTE=" + $cs1.Content.Contains('.login-note'))
+$tabsRule = [regex]::Match($cs1.Content, '\.tabs\s*\{[^}]*\}')
+Write-Output ("CSS_TABS_WRAP=" + ($tabsRule.Success -and $tabsRule.Value.Contains('flex-wrap: wrap')))
+# ---- 本次改动①：数据分析「二维码有效期专项分析」 ----
+Write-Output ("HTML_VALIDITY_CARD=" + $home1.Content.Contains('二维码有效期专项分析'))
+Write-Output ("HTML_VALIDITY_CHART=" + $home1.Content.Contains('id="anValidity"'))
+Write-Output ("HTML_VALIDITY_ROWS=" + $home1.Content.Contains('id="anValidityRows"'))
+Write-Output ("HTML_VALIDITY_CSV=" + $home1.Content.Contains('id="anValidityCsv"'))
+Write-Output ("APP_VALIDITY_RENDER=" + ($app1.Content.Contains('function renderValidity') -and $app1.Content.Contains('function validityChart')))
+Write-Output ("APP_VALIDITY_CONCLUSION=" + $app1.Content.Contains('function validityConclusion'))
+Write-Output ("APP_VALIDITY_CSV_FN=" + $app1.Content.Contains('function exportValidityCsv'))
+Write-Output ("CSS_VALIDITY_WRAP=" + $cs1.Content.Contains('.validity-wrap'))
+Write-Output ("CSS_VALIDITY_BAR=" + ($cs1.Content.Contains('.validity-svg') -and $cs1.Content.Contains('.vbar-qr') -and $cs1.Content.Contains('.vbar-rd')))
+# ---- 本次改动②：生成记录页「二维码有效期」筛选 ----
+Write-Output ("HTML_VALIDITY_FILTER=" + ($home1.Content.Contains('id="logValidityFilter"') -and $home1.Content.Contains('二维码有效期')))
+Write-Output ("APP_VALIDITY_CELL=" + $app1.Content.Contains('function validityCell'))
+Write-Output ("APP_VALIDITY_FILL=" + $app1.Content.Contains('function fillValidityOptions'))
+Write-Output ("APP_VALIDITY_PARAM=" + $app1.Content.Contains("p.validity = vd"))
+# ---- 本次改动③：作废 + 扫码端「风控预警」 ----
+Write-Output ("APP_VOID_BTN=" + ($app1.Content.Contains('function voidBtn') -and $app1.Content.Contains('data-unvoid') -and $app1.Content.Contains('已作废')))
+Write-Output ("APP_VOID_CONFIRM=" + ($app1.Content.Contains('作废这张二维码') -and $app1.Content.Contains('恢复这张二维码')))
+Write-Output ("APP_VOID_META=" + ($app1.Content.Contains('voidedAt') -and $app1.Content.Contains('voidedBy')))
+# ==================== 本次（20261014c）：修复出码记录门店名 ====================
+# ---- ① index.html：按钮真的在页面上（文案也核，别只留个空壳按钮） ----
+Write-Output ("HTML_BTN_LOG_STORE_FIX=" + $home1.Content.Contains('id="btnFixLogStoreName"'))
+Write-Output ("HTML_BTN_LOG_STORE_FIX_TEXT=" + $home1.Content.Contains('>修复出码记录门店名</button>'))
+# ---- ② app.js：走 bindStorePermActions（判空 + dataset.bound 防重复），先体检再确认 ----
+Write-Output ("APP_LOG_STORE_BIND=" + $app1.Content.Contains("'btnFixLogStoreName', 'click'"))
+Write-Output ("APP_LOG_STORE_DRYRUN_FIRST=" + ($app1.Content.Contains('Store.fixLogStoreNames(false)') -and $app1.Content.IndexOf('Store.fixLogStoreNames(false)') -lt $app1.Content.IndexOf('Store.fixLogStoreNames(true)')))
+Write-Output ("APP_LOG_STORE_CONFIRM=" + $app1.Content.Contains('只改「门店名」这一个字段，不影响口令、有效期与扫码计数'))
+Write-Output ("APP_LOG_STORE_TOAST=" + $app1.Content.Contains('条出码记录门店名'))
+Write-Output ("APP_LOG_STORE_IDLE=" + $app1.Content.Contains('出码记录里的门店名都是正常的，无需修复'))
+Write-Output ("APP_LOG_STORE_REFRESH=" + $app1.Content.Contains('if (typeof loadLogs === ''function'') loadLogs();'))
+# 「修复历史乱码」的 lost 文案必须把管理员引到新按钮，别再让那句话看着像「只能重导」
+Write-Output ("APP_MOJIBAKE_HINT_TO_LOG=" + $app1.Content.Contains('出码记录里的门店名请用旁边的「修复出码记录门店名」回填'))
+# ---- 20261014d：确认框要把三类分开说，空的要显示「（空）」而不是留白 ----
+Write-Output ("APP_LOG_STORE_BYKIND=" + $app1.Content.Contains('var bk = (rep && rep.byKind) || {};'))
+Write-Output ("APP_LOG_STORE_KIND_MSG=" + $app1.Content.Contains("'（' + parts.join(' / ') + '）'"))
+Write-Output ("APP_LOG_STORE_EMPTY_TXT=" + $app1.Content.Contains("'（空）'"))
+# ---- 20261015b：结果弹窗要真的有筛选栏与发放状态操作 ----
+Write-Output ("APP_CLM_FILTERBAR=" + $app1.Content.Contains('clm-filterbar'))
+Write-Output ("APP_CLM_ST=" + $app1.Content.Contains('data-act="recClmSt"'))
+Write-Output ("APP_CLM_VIEW_SIG=" + $app1.Content.Contains('function recCollectView(campId, campName, filters)'))
+# ---- 20261016a：公告表单要真的有图片上传与缩略图，列表与预览弹窗要真的渲染图片 ----
+# 图片 URL 同样要过 esc()（公告是管理员输入，但 URL 也是不可信输入）
+Write-Output ("APP_ANN_STATE=" + $app1.Content.Contains("ANN.imgs"))
+Write-Output ("APP_ANN_RENDER=" + $app1.Content.Contains("function renderAnnImgs()"))
+Write-Output ("APP_ANN_PICK=" + ($app1.Content.Contains("btnAnnImgPick") -and $app1.Content.Contains("annImgInput")))
+Write-Output ("APP_ANN_LIST=" + $app1.Content.Contains("annImgList"))
+Write-Output ("APP_ANN_IMGS_ESC=" + ($app1.Content.Contains("function annImgsHtml(imgs)") -and $app1.Content.Contains("esc(u)")))
+Write-Output ("APP_ANN_POPUP_IMGS=" + $app1.Content.Contains("annImgsHtml(a.images)"))
+# ---- ③ store.js 单机镜像（漏一边 = 服务器模式有、单机模式没有） ----
+Write-Output ("STORE_LOG_STORE_METHOD=" + $st1.Content.Contains('fixLogStoreNames: function (apply)'))
+Write-Output ("STORE_LOG_STORE_API=" + $st1.Content.Contains('/api/admin/logs/fix-store-name'))
+Write-Output ("STORE_LOG_STORE_ONLY_NAME=" + $st1.Content.Contains('if (doApply) l.storeName = names[0];'))
+Write-Output ("STORE_LOG_STORE_REASONS=" + ($st1.Content.Contains('该记录没有门店ID，无法反查') -and $st1.Content.Contains('同一门店ID对应多个不同的干净门店名，有分歧，不猜')))
+# ---- 20261014d：单机镜像也要有同样的三种形态（漏一边 = 服务器模式能修、单机模式修不了）----
+Write-Output ("STORE_LOG_STORE_ISBAD=" + $st1.Content.Contains('var isBad = function (v) {'))
+Write-Output ("STORE_LOG_STORE_KINDOF=" + ($st1.Content.Contains('var kindOf = function (v) {') -and $st1.Content.Contains("return 'empty';")))
+Write-Output ("STORE_LOG_STORE_BYKIND=" + ($st1.Content.Contains('var byKind = { lost: 0, question: 0, empty: 0 };') -and $st1.Content.Contains('byKind: byKind')))
+# ---- 20261015b：单机镜像也要有收集与筛选（漏一边 = 服务器模式能用、单机模式用不了）----
+Write-Output ("STORE_COLLECT_FILTER=" + $st1.Content.Contains('function filterClaimRowsLocal(rows, f)'))
+Write-Output ("STORE_COLLECT_STATUS=" + $st1.Content.Contains('recoveryCollectStatus: function'))
+# ---- 20261016a：单机镜像也要有图片白名单与上传方法（漏一边 = 服务器模式能用、单机模式用不了）----
+Write-Output ("STORE_ANN_URLRE=" + $st1.Content.Contains("ANN_IMG_URL_RE_L = /^"))
+Write-Output ("STORE_ANN_UPLOAD=" + $st1.Content.Contains("uploadAnnImage: function"))
+# server.js 静态白名单会挡成 403，服务端改动一律读磁盘核（Get-FileHash 已核过整包一致性）
+$sv = Get-Content (Join-Path $APP 'server.js') -Raw -Encoding UTF8
+# ============ 本次（20261014c 起 · 20261014d 扩到三种形态）服务端探针：修复出码记录门店名 ============
+Write-Output ("SRV_LOG_STORE_FN=" + $sv.Contains('function repairLogStoreNames(d, apply)'))
+Write-Output ("SRV_LOG_STORE_ROUTE=" + $sv.Contains("'POST /api/admin/logs/fix-store-name'"))
+# 只读体检：apply=false 一个字节都不许改内存（这个坑真踩过，见函数注释）
+Write-Output ("SRV_LOG_STORE_DRYRUN=" + $sv.Contains('const write = apply !== false;'))
+# 只改 storeName 一个字段：把函数体切出来数赋值点（整文件里 l.userId/l.scanUsed 另有赋值点，
+# 所以只能在这一段里数，不能在全文做负面断言 —— 那必然是假失败）
+$fnStart = $sv.IndexOf('function repairLogStoreNames(d, apply) {')
+$fnEnd = $sv.IndexOf('/* ==================== 门店ID 统一关联层', $fnStart)
+$fnBody = ''
+if ($fnStart -ge 0 -and $fnEnd -gt $fnStart) { $fnBody = $sv.Substring($fnStart, $fnEnd - $fnStart) }
+$fnAssigns = ([regex]::Matches($fnBody, 'l[.][A-Za-z]+ = ')).Count
+Write-Output ("SRV_LOG_STORE_FN_BODY=" + ($fnBody.Length -gt 500))
+Write-Output ("SRV_LOG_STORE_ONE_ASSIGN=" + ($fnAssigns -eq 1) + "  count=" + $fnAssigns)
+Write-Output ("SRV_LOG_STORE_ASSIGN_IS_NAME=" + $fnBody.Contains('if (write) l.storeName = names[0];'))
+# 匹配口径：必须按 logs[].storeId 去门店表的**业务门店编号**上查（不是 stores[].id）
+Write-Output ("SRV_LOG_STORE_STOREID_MAP=" + ($sv.Contains('const namesByStoreId = new Map();') -and $sv.Contains('const storeIdExists = new Set();')))
+Write-Output ("SRV_LOG_STORE_LOOKUP=" + $sv.Contains("const set = sid ? namesByStoreId.get(sid) : null;"))
+# 唯一干净名才写；找不到 / 那条也是乱码 / 有分歧 → 一律进 unresolved 并逐条给原因
+Write-Output ("SRV_LOG_STORE_UNIQUE_ONLY=" + ($sv.Contains('if (names.length === 1) {') -and $sv.Contains('unresolved.push({')))
+Write-Output ("SRV_LOG_STORE_REASONS=" + ($sv.Contains('该记录没有门店ID，无法反查') -and $sv.Contains('门店表里查不到这个门店ID') -and $sv.Contains('同一门店ID对应多个不同的干净门店名，有分歧，不猜') -and $sv.Contains('门店表里该门店的名称也是脏的（含乱码或问号），需先修门店表')))
+Write-Output ("SRV_LOG_STORE_SECLOG=" + $sv.Contains("secLog('fix-log-store-name'"))
+# CLI：必须在 scanMojibake **之前**跑，否则那批会先被记进 lost，报告里的 lost 永远降不到 0
+Write-Output ("SRV_LOG_STORE_CLI=" + ($sv.Contains('lg = repairLogStoreNames(db, apply);') -and ($sv.IndexOf('lg = repairLogStoreNames(db, apply);') -lt $sv.IndexOf('// apply 时就地改 db'))))
+Write-Output ("SRV_LOG_STORE_CLI_SAVE=" + $sv.Contains('if (apply && (rep.fixed || bf.filled.length || lg.filled.length || relinked || pruned)) saveSync();'))
+Write-Output ("SRV_LOG_STORE_CLI_OUT=" + ($sv.Contains('logFixed=') -and $sv.Contains('[LOGFIX ') -and $sv.Contains('[LOGKEEP ')))
+# 审计日志要永久保留这条动作（回填是改生产数据的动作，必须留痕）
+Write-Output ("SRV_LOG_STORE_AUDIT_MSG=" + $sv.Contains('回填出码记录门店名 '))
+# ---- 20261014d 新增：把「丢字」判定从「含 U+FFFD」扩成「含 U+FFFD / 含字面问号 / 空」 ----
+# 起因：20261014c 修完 29 条后按门店表对账，才发现 lost=0 并不等于干净 ——
+#   问号型（同一条 GBK 解码链路的另一条分支）与空名两类，体检一个字都不会说。
+# 这几条探针刻意只用 ASCII 片段断言：ps1 本身是 JS 模板字符串产物，
+#   写 u-转义会被模板提前变成真字符，反而匹配不上源码。
+Write-Output ("SRV_LOG_STORE_BADRE=" + ($sv.Contains('BAD_RE = /[') -and $sv.Contains('ufffd?]/;')))
+Write-Output ("SRV_LOG_STORE_KINDOF=" + ($sv.Contains('const kindOf = v => {') -and $sv.Contains("return 'empty';") -and $sv.Contains("? 'lost' : 'question';")))
+Write-Output ("SRV_LOG_STORE_ISBAD=" + $sv.Contains('const isBad = v => {'))
+Write-Output ("SRV_LOG_STORE_BYKIND=" + ($sv.Contains('const byKind = { lost: 0, question: 0, empty: 0 };') -and $sv.Contains('byKind: byKind')))
+Write-Output ("SRV_LOG_STORE_LOGKINDS=" + $sv.Contains("' logKinds=lost:' + lg.byKind.lost"))
+# 本版最该守的一条：问号只许在「门店名回填」这一处当丢字标记。
+#   BAD_RE 全库必须只出现 3 次（声明 1 + isBad 1 + clean 1）且都在函数体里；
+#   一旦被搬进全局的 looksGarbled，合法数据里的问号就会被当乱码，count 立刻大于 3。
+$badReCount = ([regex]::Matches($sv, 'BAD_RE')).Count
+Write-Output ("SRV_LOG_STORE_BADRE_SCOPED=" + ($badReCount -eq 3 -and $fnBody.Contains('const BAD_RE')) + "  count=" + $badReCount)
+Write-Output ("SRV_LOG_STORE_ROUTE_KIND=" + ($sv.Contains('byKind: rep.byKind') -and $sv.Contains("' / 问号 ' + rep.byKind.question")))
+Write-Output ("SRV_LOG_STORE_AUDIT_KIND=" + $sv.Contains("' 条（乱码 ' + rep.byKind.lost"))
+# ---- 20261015b 新增：获奖信息收集（销售专属码 + 扫码登记 + 搜索/筛选/发放状态） ----
+Write-Output ("SRV_COLLECT_PAGE=" + ($sv.Contains("pathname.startsWith('/c/')") -and $sv.Contains('function collectPage(tk, opts) {')))
+Write-Output ("SRV_COLLECT_SUBMIT=" + $sv.Contains("'POST /api/collect'"))
+Write-Output ("SRV_COLLECT_QR=" + $sv.Contains("'POST /api/my/recovery/collect-qr'"))
+Write-Output ("SRV_COLLECT_LIST=" + $sv.Contains("'GET /api/admin/recovery/collects'"))
+Write-Output ("SRV_COLLECT_CSV=" + $sv.Contains("'GET /api/admin/recovery/collects.csv'"))
+Write-Output ("SRV_COLLECT_STATUS_ROUTE=" + $sv.Contains("'POST /api/admin/recovery/collects/status'"))
+# 发放状态红线：status 只在专门接口里改（normalizeCollectClaim 只认 pending/issued 两态）
+Write-Output ("SRV_COLLECT_NORM_STATUS=" + $sv.Contains("status: o.status === 'issued' ? 'issued' : 'pending'"))
+# 明细接口与 CS
