@@ -1,0 +1,365 @@
+anLimitLock')))
+Write-Output ("APP_ONE_SCAN_CARD_FN=" + ($app1.Content.Contains('function renderOneScanCard') -and $app1.Content.Contains('function saveOneScanBrand')))
+Write-Output ("APP_ONE_SCAN_PROMPT=" + $app1.Content.Contains('（品牌限制）'))
+Write-Output ("APP_ONE_SCAN_REISSUE=" + $app1.Content.Contains('syncAdminScanLimitLock();'))
+Write-Output ("SRV_ONE_SCAN_HELPERS=" + ($sv.Contains('function brandOneScan(brandId)') -and $sv.Contains('function visibleOneScanBrandIds(u)')))
+Write-Output ("SRV_ONE_SCAN_COVER=" + $sv.Contains('const scanLimit = rainCode ? 0 : (limitedByBrand ? 1 : scanLimitWanted);'))
+Write-Output ("SRV_ONE_SCAN_SETTINGS=" + ($sv.Contains('oneScanBrands: visibleOneScanBrandIds(u)') -and $sv.Contains('if (s.oneScanBrands !== undefined)')))
+Write-Output ("SRV_ONE_SCAN_DERIVED=" + $sv.Contains('oneScan: brandOneScan(b.id)'))
+Write-Output ("STORE_ONE_SCAN_MIRROR=" + ($st1.Content.Contains('function localBrandOneScan(brandId)') -and $st1.Content.Contains('var limitedByBrand = localBrandOneScan(brand.id);')))
+# ---- 本次改动：出码资格放开（门店数据里的门店都能出码） ----
+# 探针分两组：① 卡点确实拆了（负面断言，防止有人把名单校验加回去）；
+#            ② 名单能力确实保留（正面断言，防止有人把名单顺手清掉）。
+Write-Output ("OPEN_SRV_NO_GATE=" + (-not $sv.Contains('activityAllowsStore(activity, storeId)')))
+Write-Output ("OPEN_SRV_FN_GONE=" + (-not $sv.Contains('function activityAllowsStore(')))
+Write-Output ("OPEN_SRV_NO_NOTALLOWED=" + (-not ($sv.Contains('notAllowedCount') -or $sv.Contains('notAllowed.push'))))
+Write-Output ("OPEN_SRV_NO_ELIGIBLE=" + (-not $sv.Contains('eligible:')))
+Write-Output ("OPEN_SRV_NO_STAT_FILTER=" + (-not $sv.Contains('s.eligible !== false')))
+Write-Output ("OPEN_APP_NO_FIX_UI=" + (-not ($app1.Content.Contains('storeFix') -or $app1.Content.Contains('notAllowedDetail'))))
+Write-Output ("OPEN_APP_NO_LIST_FILTER=" + (-not $app1.Content.Contains('ids.length === 0 || ids.indexOf(sid) >= 0')))
+Write-Output ("OPEN_HTML_NO_FIXBOX=" + (-not $home1.Content.Contains('storeFix')))
+Write-Output ("OPEN_STORE_NO_FN=" + (-not $st1.Content.Contains('function activityAllowsStoreLocal(')))
+Write-Output ("OPEN_STORE_NO_ELIGIBLE=" + (-not $st1.Content.Contains('eligible:')))
+Write-Output ("KEEP_SRV_STORE_IDS=" + $sv.Contains('function activityStoreIds('))
+Write-Output ("KEEP_SRV_FOR_STORE_ID=" + $sv.Contains('function activitiesForStoreId('))
+Write-Output ("KEEP_SRV_WHITELIST_ADD=" + $sv.Contains("'POST /api/admin/brands/activity/stores'"))
+Write-Output ("KEEP_SRV_WHITELIST_AUDIT=" + $sv.Contains("'brand-whitelist-add'"))
+Write-Output ("KEEP_STORE_WHITELIST_ADD=" + $st1.Content.Contains('addActivityStores: function'))
+Write-Output ("KEEP_SRV_RANGE_GATE=" + $sv.Contains('不在你可出码的范围内'))
+Write-Output ("ASYNC_PWD_FN=" + $sv.Contains('function pwdHashV2Async('))
+Write-Output ("ASYNC_LOGIN_VERIFY=" + $sv.Contains('await verifyPwdAsync(c, password)'))
+Write-Output ("ASYNC_UPGRADE=" + $sv.Contains('await upgradePwdHash(u, password)'))
+Write-Output ("ASYNC_CHECK_NEW_PWD=" + $sv.Contains('await checkNewPwd(u, newPwd)'))
+Write-Output ("ASYNC_CHANGE_PWD=" + $sv.Contains('await hashPwdAsync(salt, newPwd)'))
+Write-Output ("ASYNC_RESET_PWD=" + $sv.Contains('await hashPwdAsync(u.salt, u.empId)'))
+Write-Output ("ASYNC_LOGIN_NO_SYNC=" + (-not $sv.Contains('verifyPwd(c, password)')))
+Write-Output ("ASYNC_KEEP_SYNC_BOOT=" + $sv.Contains('hashPwd(salt, adminPwd)'))
+# ⚠️20261012b 起这条**故意反转**：createAdvisor 不再用同步 PBKDF2（那是 12000 行导入卡 18 分钟的病根），
+#   改成与顾问名单导入一致的快速哈希。所以这里断言的是「已经没有同步 PBKDF2 版」+「快速哈希版在」,
+#   而不再是从前那句 hashPwd(salt, String(empId).trim())（那句话现在找不到了才正常）。
+Write-Output ("ASYNC_NO_SYNC_CREATEADVISOR=" + (-not $sv.Contains('pwd: hashPwd(salt, String(empId).trim())')))
+Write-Output ("ASYNC_ITER_UNCHANGED=" + $sv.Contains('RPQ_PWD_ITER || 120000'))
+# ---- 本次改动：门店库存「已使用」拆成「已领取」+「已核销」 ----
+# 探针分三组：① 服务端口径（null 语义 / used≡claimed / 剩余减已领取 / 核销率分母）；
+#            ② 前端展示与列识别（三处表头 / 两个新下拉 / 老 smUsed 必须消失）；
+#            ③ 单机镜像同口径（store.js 与 server.js 双份，改一处不改另一处界面就分叉）。
+Write-Output ("QTY_SRV_NUM_OR_NULL=" + $sv.Contains('function numOrNull(v)'))
+Write-Output ("QTY_SRV_NORMALIZE=" + $sv.Contains('function normalizeQty(o)'))
+Write-Output ("QTY_SRV_USED_EQ_CLAIMED=" + $sv.Contains('o.used = claimed;'))
+Write-Output ("QTY_SRV_REDEEM_CLAMP=" + $sv.Contains('if (redeemed !== null && redeemed > claimed) redeemed = claimed;'))
+# ⚠️20261023c：stock − claimed 这个写法**已定性为错**（会把已领取扣两遍），这里改成负向断言
+Write-Output ("QTY_SRV_NO_SUBTRACT=" + (-not $sv.Contains('Math.max(0, stock - claimed)')))
+Write-Output ("QTY_SRV_RATE_DENOM=" + ($sv.Contains('redeemedClaimed') -and $sv.Contains('redeemRate: (redeemedClaimed > 0) ? redeemed / redeemedClaimed : null')))
+Write-Output ("QTY_SRV_SUMMARY_FIELDS=" + ($sv.Contains('redeemed, redeemedStores,') -and $sv.Contains('redeemedStores++')))
+Write-Output ("QTY_SRV_METRIC=" + $sv.Contains('已核销量'))
+Write-Output ("QTY_SRV_TEMPLATE=" + $sv.Contains("'同步库存', '已领取', '已核销'"))
+Write-Output ("QTY_HTML_CLAIMED_TH=" + $home1.Content.Contains('<th>已领取</th>'))
+Write-Output ("QTY_HTML_REDEEMED_TH=" + $home1.Content.Contains('<th>已核销</th>'))
+Write-Output ("QTY_HTML_SM_CLAIMED=" + $home1.Content.Contains('id="smClaimed"'))
+Write-Output ("QTY_HTML_SM_REDEEMED=" + $home1.Content.Contains('id="smRedeemed"'))
+Write-Output ("QTY_HTML_SM_USED_GONE=" + (-not $home1.Content.Contains('id="smUsed"')))
+Write-Output ("QTY_APP_FMT_NUM=" + $app1.Content.Contains('function fmtOptNum('))
+Write-Output ("QTY_APP_FMT_PCT=" + $app1.Content.Contains('function fmtOptPct('))
+Write-Output ("QTY_APP_METRIC_MAP=" + ($app1.Content.Contains('AN_METRIC_FIELD') -and $app1.Content.Contains("redeemed: 'redeemed'")))
+Write-Output ("QTY_APP_STORE_FIELDS=" + ($app1.Content.Contains("['smClaimed', 'claimed']") -and $app1.Content.Contains("['smRedeemed', 'redeemed']")))
+Write-Output ("QTY_APP_REDEEMED_CELL=" + $app1.Content.Contains('fmtOptNum(x.redeemed)'))
+Write-Output ("QTY_STORE_MIRROR=" + $st1.Content.Contains('function normalizeQtyLocal(o)'))
+Write-Output ("QTY_STORE_RATE_DENOM=" + $st1.Content.Contains('redeemRate: redeemedClaimed > 0 ? redeemed / redeemedClaimed : null'))
+# ---- 20261019b：删除「库存剩余 remaining」与「使用率 usageRate」两字段 ----
+#    ⚠️ 判「删干净」必须用**负向断言**（旧串不存在），只查新串还在不算数：
+#       字段残留的典型症状就是「页面看着正常，值是旧的」。
+Write-Output ("REM_SRV_DELETE_OLD=" + $sv.Contains('if (o.remaining !== undefined) delete o.remaining;'))
+Write-Output ("REM_SRV_NO_FIELD_WRITE=" + (-not $sv.Contains('o.remaining = ')))
+# ⚠️20261023c：剩余不再派生（stock 本身就是剩余）→ 老派生写法必须消失
+Write-Output ("REM_SRV_LEFT_DERIVED_GONE=" + (-not $sv.Contains('const left = Math.max(0, stock - claimed);')))
+Write-Output ("REM_SRV_NO_GROUP_RATE=" + (-not $sv.Contains('g.usageRate')))
+Write-Output ("REM_SRV_NO_RATE_KEY=" + (-not $sv.Contains('usageRate:')))
+Write-Output ("REM_SRV_FIELD_KEYS_GONE=" + (-not $sv.Contains("remaining: ['剩余库存'")))
+Write-Output ("REM_SRV_SAVE_RETRY=" + $sv.Contains('function writeDbFile(attempt)'))
+Write-Output ("REM_HTML_NO_TH_REMAIN=" + (-not $home1.Content.Contains('<th>剩余</th>')))
+Write-Output ("REM_HTML_NO_SMREMAIN=" + (-not $home1.Content.Contains('id="smRemain"')))
+Write-Output ("REM_HTML_NO_SORT_REMAIN=" + (-not $home1.Content.Contains('value="remaining"')))
+Write-Output ("REM_APP_NO_RATE_CARD=" + (-not $app1.Content.Contains('整体使用率')))
+Write-Output ("REM_APP_NO_SMREMAIN=" + (-not $app1.Content.Contains('smRemain')))
+Write-Output ("REM_APP_CSV_HEAD=" + $app1.Content.Contains("'已领取', '已核销', '核销率'"))
+Write-Output ("REM_STORE_DELETE_OLD=" + $st1.Content.Contains('if (o.remaining !== undefined) delete o.remaining;'))
+Write-Output ("REM_CSS_NO_BAR=" + (-not $cs1.Content.Contains('.bar { height: 8px')))
+Write-Output ("REM_CSS_SCNUMS3=" + $cs1.Content.Contains('grid-template-columns: repeat(3, 1fr); gap: 4px 8px'))
+# ---- 20261102b：大接口 sendJson 补 req 启用 gzip（登录后首屏 17s→2.5s 的关键修复）----
+#   根因：sendJson(res, obj, status, req) 第 4 参缺失 → req && wantsGzip(req) 恒假 → 大响应裸传。
+#   修复：15 处响应体可能 >2KB 的接口全部补第 4 参（logs/stores/users/security-log 等）。
+#   ⚠️ 探针用「单行特征 + 全局计数」组合：多行串在 JS 离线校对里失配，不能写跨行。
+#   GZ_SRV_TOTAL 断言 sendJson 中第 4 参（, 200, req)）出现次数（改动前 4 处 → 改动后 16 处+）。
+$gzHits = ([regex]::Matches($sv, [regex]::Escape(', 200, req)'))).Count
+Write-Output ("GZ_SRV_TOTAL=" + ($gzHits -ge 16) + "  count=" + $gzHits)
+Write-Output ("GZ_SRV_MYLOGS=" + $sv.Contains("sendJson(res, { ok: true, logs }, 200, req)"))
+Write-Output ("GZ_SRV_USERS=" + $sv.Contains("archiveTotal: pwdArchiveCount() }, 200, req)"))
+Write-Output ("GZ_SRV_STORES=" + $sv.Contains("offlineTotal: (forQr ? storesForQr(u) : db.stores.filter(s => canSeeStore(u, s))).filter(storeOffline).length,"))
+Write-Output ("GZ_SRV_STORES_EXPORT=" + $sv.Contains("offlineTotal: decorated.filter(storeOffline).length"))
+Write-Output ("GZ_SRV_MYSTORES=" + $sv.Contains('insights: { fastest, slowest, runningOut }'))
+Write-Output ("GZ_SRV_LOGS=" + $sv.Contains("suspectThreshold: SUSPECT_REDEEM_COUNT"))
+Write-Output ("GZ_SRV_SECLOG=" + $sv.Contains("persistent: true }, 200, req)"))
+Write-Output ("GZ_SRV_EXPORT_ALL=" + $sv.Contains("db.permArchive || {} } }, 200, req)"))
+Write-Output ("GZ_SRV_PARSETABLE=" + $sv.Contains("kind: detectKind(headers)"))
+Write-Output ("GZ_SRV_STORES_IMPORT=" + $sv.Contains("garbledInDb: { count: garbledCount, samples: garbledHits }"))
+Write-Output ("GZ_SRV_USERS_IMPORT=" + $sv.Contains("geoFromStore, geoStat, relinked"))
+Write-Output ("GZ_SRV_FIXGHOSTS=" + $sv.Contains("plan: dPlan.slice(0, 50)"))
+Write-Output ("GZ_SRV_AUDIT=" + $sv.Contains("rows: rows.slice(0, 500), advisors"))
+Write-Output ("GZ_SRV_ROSTER_PICK=" + $sv.Contains("nameOnly: nameOnly.slice(0, 20)"))
+Write-Output ("GZ_SRV_REC_IMPORT=" + $sv.Contains("unmatchedStore: unmatchedStore, unmatchedName: unmatchedName, noAdvisor: noAdvisor"))
+Write-Output ("GZ_SRV_LOOKUP=" + $sv.Contains("peerByCode: db.logs.filter(l => l.code === log.code).length"))
+#---- 20261019c：账号权限档案 permArchive（更新顾问数据不再重置权限）----
+Write-Output ("PERM_SRV_ARCHIVE=" + $sv.Contains('function archiveUserPerm(u, arr)'))
+Write-Output ("PERM_SRV_NORMALIZE=" + $sv.Contains('function normalizePermArchive(raw)'))
+Write-Output ("PERM_SRV_APPLY=" + $sv.Contains('function applyArchivedPerm(u)'))
+Write-Output ("PERM_SRV_CLEAR=" + $sv.Contains('archivePermsOf(doomed)'))
+Write-Output ("PERM_SRV_IMPORT=" + $sv.Contains('if (applyArchivedPerm(nu)) permRestored++'))
+Write-Output ("PERM_SRV_BACKUP=" + $sv.Contains('permArchive: db.permArchive || {}'))
+Write-Output ("PERM_SRV_DEFAULT=" + $sv.Contains('permArchive: {},'))
+Write-Output ("PERM_SRV_LOAD=" + $sv.Contains('db.permArchive = normalizePermArchive(db.permArchive)'))
+# ⚠️ TDZ 红线：normalizePermArchive 里**不许**用 ROLES 校验 ——
+#    ROLES 声明在 let db = ensureAdmin(load()) 之后，load() 期间读它会把整库打成 defaultData。
+Write-Output ("PERM_SRV_NO_ROLES_GUARD=" + (-not $sv.Contains('if (!ROLES[role]) return;')))
+# ⚠️ 提权红线：档案里的 admin 必须在 normalize 阶段丢掉（手工改 data.json 也不生效）
+Write-Output ("PERM_SRV_NO_ADMIN=" + $sv.Contains("if (role === 'admin') return;"))
+# 「只填职位、范围留空」不再清空原有范围：只有角色变了才重建空范围
+Write-Output ("PERM_SRV_SCOPE_KEEP=" + $sv.Contains('} else if (roleChanged) {'))
+Write-Output ("PERM_STORE_ARCHIVE=" + $st1.Content.Contains('function archiveUserPermLocal(d, u)'))
+Write-Output ("PERM_STORE_APPLY=" + $st1.Content.Contains('function applyArchivedPermLocal(d, u)'))
+Write-Output ("PERM_STORE_CLEAR=" + $st1.Content.Contains('archiveUserPermLocal(d, u)'))
+Write-Output ("PERM_APP_HINT=" + $app1.Content.Contains('权限档案'))
+# ---- 20261023a：业务改名（旧词清零 + 老表格仍能认）----
+#   ① 前端与单机镜像里都必须是新词、且**一处旧词都没有**（含注释，避免以后又漏改）
+Write-Output ("BIZ_APP_NEW=" + $app1.Content.Contains('抵扣券'))
+Write-Output ("BIZ_APP_OLD_GONE=" + (-not $app1.Content.Contains('红包')))
+Write-Output ("BIZ_STORE_OLD_GONE=" + (-not $st1.Content.Contains('红包')))
+Write-Output ("BIZ_SRV_OLD_GONE=" + (-not $sv.Contains('红包')))
+#   ② 老 Excel 表头兼容：不是靠别名硬留旧词，而是在归一化函数里做「旧词→新词」替换。
+#      旧词在本文件里是 unicode 转义常量，所以这里断言的是服务端/镜像里那个常量本身。
+Write-Output ("BIZ_SRV_LEGACY_NORM=" + $sv.Contains('LEGACY_BIZ_WORD'))
+Write-Output ("BIZ_STORE_LEGACY_NORM=" + $st1.Content.Contains('LEGACY_BIZ_WORD'))
+#   ③ 职位显示名换成新词，但老职位写法仍要能认成 ops（走 /运营/ 兜底）
+Write-Output ("BIZ_SRV_OPS_LABEL=" + $sv.Contains("label: '抵扣券运营专员'"))
+Write-Output ("BIZ_SRV_OPS_FALLBACK=" + $sv.Contains("if (/运营/.test(raw)) return 'ops';"))
+#---- 20261102：概览「累计生成记录」卡在 5000 的修复 ----
+#   根因：loadOverview 用 listLogs({limit:5000})，卡片显示数组 length，永远 ≤5000。
+#   修复：改用 listLogsEx（带 allTotal 全量条数 + allStats 全量统计），累计口径从全量算。
+Write-Output ("OV_EX_TOTAL_FN=" + $app1.Content.Contains('S.logTotal = lr ? lr.allTotal : null'))
+Write-Output ("OV_EX_ALLSTATS=" + $app1.Content.Contains('S.logStats = (lr && lr.allStats) || null'))
+Write-Output ("OV_EX_REDEEM=" + $app1.Content.Contains('var redeemTotal = hasL ? (S.logStats ? S.logStats.scanned :'))
+Write-Output ("OV_EX_CARD=" + $app1.Content.Contains('fmtInt(S.logTotal != null ? S.logTotal : S.logs.length)'))
+Write-Output ("OV_EX_USEDEX=" + $app1.Content.Contains('listLogsEx({ limit: 5000 })'))
+# ---- 20261023b：库存口径统一为「剩余库存」（展示层现算，不新增字段、不落库）----
+#   ① 前端必须有一个统一的现算函数（口径只在一处定义，避免各页面各算一套）
+Write-Output ("STOCK_APP_LEFT_FN=" + $app1.Content.Contains('function leftOf(s)'))
+$leftUses = ([regex]::Matches($app1.Content, [regex]::Escape('leftOf('))).Count
+Write-Output ("STOCK_APP_LEFT_USES6=" + ($leftUses -ge 6) + "  count=" + $leftUses)
+#   ② 三处文案（库存卡 / 告急 / 消耗偏慢）必须都用「剩余库存」这套说法
+Write-Output ("STOCK_APP_CARD=" + $app1.Content.Contains('<span>剩余库存</span>'))
+Write-Output ("STOCK_APP_TIP_DANGER=" + $app1.Content.Contains('家门店剩余库存告急'))
+Write-Output ("STOCK_APP_TIP_SLOW=" + $app1.Content.Contains('家门店剩余库存消耗偏慢'))
+Write-Output ("STOCK_APP_INS_DANGER=" + $app1.Content.Contains('剩余库存告急，尽快处理'))
+Write-Output ("STOCK_APP_INS_SLOW=" + $app1.Content.Contains('剩余库存消耗偏慢，需要推一推'))
+Write-Output ("STOCK_APP_CSV_HEAD=" + $app1.Content.Contains("'剩余库存', '已领取'"))
+#   ③ 反面：旧的两套说法不许再出现（「库存告急」「消耗偏慢」裸着写会又变成两个口径）
+Write-Output ("STOCK_APP_OLD_TIP_GONE=" + (-not $app1.Content.Contains('家门店库存告急')))
+Write-Output ("STOCK_APP_OLD_INS_GONE=" + (-not $app1.Content.Contains('⚠ 库存告急，尽快处理')))
+#   ④ 服务端洞察结论文案同步（判定阈值与算法一个字没动，只换说法）
+Write-Output ("STOCK_SRV_INS_DANGER=" + $sv.Contains('剩余库存告急：'))
+Write-Output ("STOCK_SRV_INS_SLOW=" + $sv.Contains('剩余库存消耗偏慢：'))
+Write-Output ("STOCK_SRV_INS_ZERO=" + $sv.Contains('剩余库存零动销：'))
+Write-Output ("STOCK_SRV_OLD_TILTES_GONE=" + (-not $sv.Contains("'推动乏力：'") -and (-not $sv.Contains("'库存告急：'"))))
+# ---- 20261023c：门店「库存」字段 = 剩余库存（stock 原样用，绝不再减已领取）----
+#   ① 服务端口径：剩余 = stock；分配总量 = stock + claimed（只当领取进度分母，不落库不下发）
+Write-Output ("CAL_SRV_STOCK_IS_LEFT=" + $sv.Contains('// stock = 剩余库存'))
+Write-Output ("CAL_SRV_SUM_IS_LEFT=" + $sv.Contains('= 剩余库存合计'))
+Write-Output ("CAL_SRV_RATE_TOTAL=" + $sv.Contains('const rate = total > 0 ? claimed / total : 0;'))
+Write-Output ("CAL_SRV_TOTAL_FN=" + $sv.Contains('const totalOf = g => num(g.stock) + num(g.claimed);'))
+Write-Output ("CAL_SRV_LEFT_FN=" + $sv.Contains('const leftOf = g => Math.max(0, num(g.stock));'))
+Write-Output ("CAL_SRV_DAYSLEFT_DIRECT=" + $sv.Contains('? g.stock / g.velocity : null;'))
+#   ② 服务端反面：老的减法写法必须彻底消失（出现一次就说明有页面又算成「扣两遍」）
+Write-Output ("CAL_SRV_NO_SUBTRACT=" + (-not $sv.Contains('Math.max(0, stock - claimed)')))
+Write-Output ("CAL_SRV_NO_SUBTRACT2=" + (-not $sv.Contains('(g.stock - g.claimed)')))
+#   ③ 表头别名：新表头「剩余库存」可直接识别（老表头「库存/同步库存/总库存」继续兼容）
+Write-Output ("CAL_SRV_HEADER_ALIAS=" + $sv.Contains("'剩余库存', '剩余量', '结余'"))
+Write-Output ("CAL_SRV_TEXT_TREND=" + $sv.Contains('剩余库存走势需要至少两次导入'))
+Write-Output ("CAL_SRV_TEXT_ZERO=" + $sv.Contains('占全盘剩余库存'))
+#   ④ 前端：leftOf 直接返回 stock；分配总量只在 totalOf 里反推
+Write-Output ("CAL_APP_LEFT_DIRECT=" + $app1.Content.Contains('return Math.max(0, Number(s && s.stock) || 0);'))
+Write-Output ("CAL_APP_TOTAL_FN=" + $app1.Content.Contains('function totalOf(s)'))
+Write-Output ("CAL_APP_AN_LEFT=" + $app1.Content.Contains('Math.max(0, Number(g.stock) || 0)'))
+Write-Output ("CAL_APP_NO_SUBTRACT=" + (-not $app1.Content.Contains('Number(s.stock) || 0) - (Number(')))
+#   ⑤ 前端反面：不再展示「库存总量」这个字段（含分析页那张重复卡）
+Write-Output ("CAL_APP_NO_TOTAL_CARD=" + (-not $app1.Content.Contains("'库存总量'")))
+Write-Output ("CAL_APP_NO_BARE_TOTAL=" + (-not $app1.Content.Contains('/ 库存总量 ')))
+#   ⑥ 页面：导入下拉标签、导入说明标题、页签名都改成「门店数据 / 剩余库存」
+Write-Output ("CAL_HTML_SM_STOCK_LABEL=" + $home1.Content.Contains('剩余库存列 <select id="smStock">'))
+Write-Output ("CAL_HTML_NO_OLD_LABEL=" + (-not $home1.Content.Contains('库存列（分配总量）')))
+Write-Output ("CAL_HTML_IMPORT_TITLE=" + $home1.Content.Contains('① 用 Excel 导入门店数据'))
+Write-Output ("CAL_HTML_TAB_LABEL=" + $home1.Content.Contains('<button data-tab="stores">门店数据</button>'))
+Write-Output ("CAL_HTML_NO_BARE_STOCK_TH=" + (-not $home1.Content.Contains('<th>库存</th>')))
+Write-Output ("CAL_HTML_CALIBER_TEXT=" + $home1.Content.Contains('表里那一列读进来就是这个意思'))
+#   ⑦ 单机镜像（store.js）同口径：两处必须一起改，只改一边界面就分叉
+Write-Output ("CAL_STORE_LEFT_DIRECT=" + $st1.Content.Contains('var left = Math.max(0, stock);'))
+Write-Output ("CAL_STORE_RATE_TOTAL=" + $st1.Content.Contains('var rate = total > 0 ? claimed / total : 0;'))
+Write-Output ("CAL_STORE_HEADER_ALIAS=" + $st1.Content.Contains("'剩余库存', '剩余量', '结余'"))
+Write-Output ("CAL_STORE_NO_SUBTRACT=" + (-not $st1.Content.Contains('Math.max(0, stock - claimed)')))
+# ---- 20261119a：成交找回「单店目标 / 已找回 / 品牌总目标」+ 活动可删除 ----
+#   ① 列识别：三个新表头必须各有独立键，且不能互相抢（品牌 vs 品牌总找回目标、已找回 vs 单店目标）
+Write-Output ("RCT_SRV_KEY_STORE_TARGET=" + $sv.Contains("recStoreTarget: ['单店找回成交目标'"))
+Write-Output ("RCT_SRV_KEY_BRAND_TARGET=" + $sv.Contains("recBrandTarget: ['品牌总找回目标'"))
+Write-Output ("RCT_SRV_KEY_DONE_ALIAS=" + $sv.Contains("'已找回成交'"))
+#   ② 数据模型：名册门店带 target/done，品牌总目标是一棵独立的表（不能写进活动保存提交体）
+Write-Output ("RCT_SRV_ROSTER_FIELDS=" + $sv.Contains('target: Math.max(0, num(e.target) || 0),'))
+Write-Output ("RCT_SRV_BT_NORMALIZE=" + $sv.Contains('function normalizeRecoveryBrandTargets(src)'))
+Write-Output ("RCT_SRV_BT_IN_LOAD=" + $sv.Contains('brandTargets: normalizeRecoveryBrandTargets(rec.brandTargets)'))
+Write-Output ("RCT_SRV_BT_IN_SAVE=" + $sv.Contains('roster: db.recovery.roster || {}, brandTargets: db.recovery.brandTargets || {} };'))
+Write-Output ("RCT_SRV_BT_BACKUP_KEEP=" + $sv.Contains('const keepBrandTargets = (d.recovery.brandTargets'))
+Write-Output ("RCT_SRV_BT_IN_ADMIN=" + $sv.Contains('brandTargets: Object.assign({}, recoveryBrandTargets()),'))
+#   ③ 进展口径：管理端与顾问端共用同一个函数（各算一套必然自相矛盾）
+Write-Output ("RCT_SRV_BRAND_PROGRESS_FN=" + $sv.Contains('function recoveryBrandProgress(camp)'))
+Write-Output ("RCT_SRV_BRAND_PROGRESS_USE=" + $sv.Contains('const bp = recoveryBrandProgress(camp);'))
+Write-Output ("RCT_SRV_VS_BRAND=" + $sv.Contains("if (p > bp + 1e-9) return 'above';"))
+#   ④ 模板三列（顺序与 store.js CSV 版一致）
+Write-Output ("RCT_SRV_TEMPLATE_COLS=" + $sv.Contains("'单店找回成交目标', '已找回成交', '品牌总找回目标'"))
+#   ⑤ 删除接口：只删这一期，名册与品牌总目标必须留着
+Write-Output ("RCT_SRV_DEL_ROUTE=" + $sv.Contains("'POST /api/admin/recovery/delete'"))
+Write-Output ("RCT_SRV_DEL_AUDIT=" + $sv.Contains("secLog('recovery-delete'"))
+Write-Output ("RCT_SRV_DEL_RESULT=" + $sv.Contains('sendJson(res, { ok: true, campId: campId, remaining: list.length });'))
+#   ⑥ 单机镜像（store.js）：同一套逻辑，漏一处单机模式就分叉
+Write-Output ("RCT_STORE_BRAND_PROGRESS=" + $st1.Content.Contains('function recoveryBrandProgressLocal(camp, d)'))
+Write-Output ("RCT_STORE_BRAND_FIELD=" + $st1.Content.Contains('brandPercent: brandProg.percent,'))
+Write-Output ("RCT_STORE_DEL=" + $st1.Content.Contains('deleteRecovery: function (campId)'))
+Write-Output ("RCT_STORE_TEMPLATE=" + $st1.Content.Contains('单店找回成交目标,已找回成交,品牌总找回目标'))
+Write-Output ("RCT_STORE_BT_NORMALIZE=" + $st1.Content.Contains('rec.brandTargets : {};'))
+#   ⑦ 前端：两个列映射下拉 + 对比标签 + 删除走接口
+Write-Output ("RCT_APP_FIELD_STORE_TARGET=" + $app1.Content.Contains("'rmStoreTarget', 'recStoreTarget'"))
+Write-Output ("RCT_APP_FIELD_BRAND_TARGET=" + $app1.Content.Contains("'rmBrandTarget', 'recBrandTarget'"))
+Write-Output ("RCT_APP_VS_TAG=" + $app1.Content.Contains('rec-vs above'))
+Write-Output ("RCT_APP_DEL_API=" + $app1.Content.Contains('Store.deleteRecovery(cid)'))
+Write-Output ("RCT_APP_DRAFT_DEL=" + $app1.Content.Contains('这一期还没保存过，已从页面移除'))
+Write-Output ("RCT_HTML_SELECT_STORE=" + $home1.Content.Contains('id="rmStoreTarget"'))
+Write-Output ("RCT_HTML_SELECT_BRAND=" + $home1.Content.Contains('id="rmBrandTarget"'))
+Write-Output ("RCT_CSS_VS_TAG=" + $cs1.Content.Contains('.rec-vs.above'))
+#   ⑧ 静态资源版本号三处必须一起换（只换一处 = 用户拿到新 HTML 配旧 JS，界面直接报错）
+$rctVer = ([regex]::Matches($home1.Content, [regex]::Escape('?v=20261130c'))).Count
+Write-Output ("RCT_HTML_VER=" + ($rctVer -ge 3) + "  count=" + $rctVer)
+Write-Output ("VER_OLD_19a_GONE=" + (-not $home1.Content.Contains('?v=20261119a')))
+# ---- 20261120b：导入预览表把 Excel 日期序列值（46346.46…）按东八区渲染成可读时间 ----
+#   只改「下单时间」映射列的显示，不动 claimedAt:r[iT] 原始值 → parseBizTime 仍按老口径解析
+Write-Output ("VOU_PREVIEW_SERIAL_FN=" + $app1.Content.Contains('function vouFmtSerial(v) {'))
+Write-Output ("VOU_PREVIEW_BODY_FN=" + $app1.Content.Contains('function vouPreviewBodyHtml() {'))
+Write-Output ("VOU_PREVIEW_SERIAL_FORMULA=" + $app1.Content.Contains('Math.round((n - 25569) * 86400000) - 8 * 3600 * 1000'))
+Write-Output ("VOU_PREVIEW_RAW_SENT=" + $app1.Content.Contains('orderId: r[iId], claimedAt: r[iT], storeId: r[iS],'))
+# ---- 20261120c：按状态查看醒目化 + 临近失效订单「复制」按钮 ----
+#   ① 入口醒目：select 加类 + 红底脉动样式；下拉占位文案改「按状态快速查看」
+Write-Output ("VOU20C_HTML_STATUS_CLS=" + $home1.Content.Contains('id="vouStatusFilter" class="vou-status-filter"'))
+Write-Output ("VOU20C_HTML_STATUS_TXT=" + $home1.Content.Contains('按状态快速查看'))
+Write-Output ("VOU20C_CSS_STATUS=" + $cs1.Content.Contains('select.vou-status-filter {'))
+Write-Output ("VOU20C_CSS_PULSE=" + $cs1.Content.Contains('@keyframes vouStatusPulse'))
+#   ② 复制按钮：每行一个 + 容器事件委托（列表整块重渲染，不能绑在行上）
+Write-Output ("VOU20C_BTN_IN_ROW=" + $app1.Content.Contains('class="vou-copy" data-copy-i="'))
+Write-Output ("VOU20C_ROWS_STORE=" + $app1.Content.Contains('VOU.alertRows = rows;'))
+Write-Output ("VOU20C_COPY_FN=" + $app1.Content.Contains('function vouCopyText(r) {'))
+Write-Output ("VOU20C_COPY_CLICK=" + $app1.Content.Contains('function vouOnAlertsCopy(e) {'))
+# ⚠️ 不要在探针字符串里写 $( —— PowerShell 双引号串会当子表达式求值，把搜索串搅乱导致假 False
+Write-Output ("VOU20C_COPY_DELEGATE=" + $app1.Content.Contains("addEventListener('click', vouOnAlertsCopy)"))
+Write-Output ("VOU20C_COPY_MSG=" + $app1.Content.Contains('订单信息已复制，可粘贴到微信发给门店'))
+Write-Output ("VOU20C_COPY_HEADER=" + $app1.Content.Contains('【到店核销提醒】'))
+#   ③ 复制成功提示走 copyText 的 okMsg 可选参数（向后兼容旧调用，全文不再塞进 toast）
+Write-Output ("VOU20C_COPY_OKMSG=" + $app1.Content.Contains('function copyText(text, okMsg) {'))
+Write-Output ("VOU20C_CSS_COPY_BTN=" + $cs1.Content.Contains('.vou-copy { appearance: none'))
+# ---- 20261120d：下单用户手机号（中间四位打码）----
+#   ① 服务端：列识别键 + 脱敏函数 + 落库/下发字段
+Write-Output ("VOU20D_SRV_KEY=" + $sv.Contains("orderPhone: ['下单用户手机号'"))
+Write-Output ("VOU20D_SRV_MASK=" + $sv.Contains('function maskVoucherPhone(v) {'))
+Write-Output ("VOU20D_SRV_MASK_RULE=" + $sv.Contains("return d.slice(0, 3) + '****' + d.slice(7);"))
+Write-Output ("VOU20D_SRV_ROW=" + $sv.Contains("buyerPhone: o.buyerPhone || '',"))
+Write-Output ("VOU20D_SRV_TPL=" + $sv.Contains("'订单号', '下单时间', '门店ID', '订单状态', '用户手机号'"))
+#   ② 单机镜像：同一套键/脱敏/落库/下发/CSV 模板（双份必须一致）
+Write-Output ("VOU20D_STORE_KEY=" + $st1.Content.Contains("orderPhone: ['下单用户手机号'"))
+Write-Output ("VOU20D_STORE_MASK=" + $st1.Content.Contains('function maskVoucherPhoneLocal(v) {'))
+Write-Output ("VOU20D_STORE_IMPORT=" + $st1.Content.Contains('maskVoucherPhoneLocal(r.buyerPhone)'))
+Write-Output ("VOU20D_STORE_ROW=" + $st1.Content.Contains("buyerPhone: o.buyerPhone || '',"))
+Write-Output ("VOU20D_STORE_TPL=" + $st1.Content.Contains('订单状态,用户手机号'))
+#   ③ 前端：选列下拉 + 可选校验 + 展示 + 复制文本带手机号
+Write-Output ("VOU20D_HTML_VM_PHONE=" + $home1.Content.Contains('id="vmPhone"'))
+Write-Output ("VOU20D_APP_MAP=" + $app1.Content.Contains("var ids = ['vmOrderId', 'vmTime', 'vmStoreId', 'vmStatus', 'vmPhone'];"))
+Write-Output ("VOU20D_APP_SEND=" + $app1.Content.Contains("buyerPhone: iP >= 0 ? r[iP] : ''"))
+Write-Output ("VOU20D_APP_COPY=" + $app1.Content.Contains("'用户手机号：' + r.buyerPhone"))
+Write-Output ("VOU20D_APP_SHOW=" + $app1.Content.Contains('class="vou-phone" title="下单用户留资手机号"'))
+# ---- 20261120e：订单号后紧跟醒目的「留资手机号」标记（临近失效 / 已失效 / 订单查询三处统一）----
+Write-Output ("VOU20E_PHONE_SPAN=" + $app1.Content.Contains('class="vou-phone" title="下单用户留资手机号"'))
+Write-Output ("VOU20E_PHONE_COUNT=" + ([regex]::Matches($app1.Content, [regex]::Escape('class="vou-phone"'))).Count + "/4")
+Write-Output ("VOU20E_CSS_PHONE=" + $cs1.Content.Contains('.vou-phone { display: inline-block;'))
+# ---- 20261120f：重导补手机号——changed 判定必须纳入 buyerPhone，否则老数据手机号永远进不去 ----
+Write-Output ("VOU20F_SRV_CHANGED=" + $sv.Contains("String(prev.buyerPhone || '') !== String(next.buyerPhone || '')"))
+Write-Output ("VOU20F_STORE_CHANGED=" + $st1.Content.Contains("String(prev.buyerPhone || '') !== String(next.buyerPhone || '')"))
+# ---- 20261120g：核销数据重登为空修复 + 两种导入模式 + 清空历史数据 ----
+Write-Output ("VOU20G_TAB_LOAD=" + $app1.Content.Contains("if (b.dataset.tab === 'vouchers') loadVouAdminSummary()"))
+Write-Output ("VOU20G_SRV_CLEAR=" + $sv.Contains("'POST /api/admin/vouchers/clear'"))
+Write-Output ("VOU20G_STORE_CLEAR=" + $st1.Content.Contains("voucherClear: function ()"))
+Write-Output ("VOU20G_SRV_REPLACE=" + $sv.Contains("body.mode === 'replace' ? 'replace' : 'merge'"))
+Write-Output ("VOU20G_STORE_REPLACE=" + $st1.Content.Contains("mode === 'replace' ? 'replace' : 'merge'"))
+Write-Output ("VOU20G_SRV_GUARD=" + $sv.Contains("覆盖导入要求文件里至少有一行有效订单号"))
+Write-Output ("VOU20G_HTML_CLEAR_BTN=" + $home1.Content.Contains('id="btnVouClear"'))
+Write-Output ("VOU20G_HTML_REPLACE=" + $home1.Content.Contains('id="vouReplace"'))
+Write-Output ("VOU20G_APP_ASK=" + $app1.Content.Contains("覆盖导入：将替换现有核销数据"))
+Write-Output ("VOU20G_APP_CLEAR_ASK=" + $app1.Content.Contains("删除历史核销数据"))
+# ---- 20261120h：审核驳回预警（复用失效预警入口，状态即告警，指纹去重防重复误发）----
+Write-Output ("VOU20H_SRV_CONST=" + $sv.Contains("const VOUCHER_REJECT_STATUS = '审核驳回';"))
+Write-Output ("VOU20H_SRV_PRIORITY=" + $sv.Contains("if (o.status === VOUCHER_REJECT_STATUS) { out.state = 'rejected'; return out; }"))
+Write-Output ("VOU20H_SRV_STATE=" + $sv.Contains("out.state = 'rejected';"))
+Write-Output ("VOU20H_SRV_ROWS=" + $sv.Contains("rejectedRows: rejectedRows.slice(0, 100)"))
+Write-Output ("VOU20H_SRV_COUNT=" + $sv.Contains("rejected: rejectedRows.length"))
+Write-Output ("VOU20H_SRV_SORT=" + $sv.Contains("rejectedRows.sort((a, b) => (Number(b.statusAt) - Number(a.statusAt))"))
+Write-Output ("VOU20H_SRV_SUMMARY=" + $sv.Contains("rejected: rejected, byStatus: byStatus"))
+Write-Output ("VOU20H_STORE_STATE=" + $st1.Content.Contains("if (o.status === '审核驳回') { out.state = 'rejected'; return out; }"))
+Write-Output ("VOU20H_STORE_ROWS=" + $st1.Content.Contains("rejectedRows: rejectedRows.slice(0, 100)"))
+Write-Output ("VOU20H_STORE_COUNT=" + $st1.Content.Contains("rejected: rejectedRows.length"))
+Write-Output ("VOU20H_APP_LABEL=" + $app1.Content.Contains("rejected: '审核驳回'"))
+Write-Output ("VOU20H_APP_CLS=" + $app1.Content.Contains("rejected: 'vou-rejected'"))
+Write-Output ("VOU20H_APP_RENDER=" + $app1.Content.Contains("VOU.rejectRows = rej"))
+Write-Output ("VOU20H_APP_COPY_REJ=" + $app1.Content.Contains("if (r.state === 'rejected')"))
+Write-Output ("VOU20H_APP_COPY_TEXT=" + $app1.Content.Contains('【审核驳回提醒】'))
+Write-Output ("VOU20H_APP_DEDUP=" + $app1.Content.Contains("if (sessionStorage.getItem(key) === fp) return;"))
+Write-Output ("VOU20H_APP_FP=" + $app1.Content.Contains("var fp = rejN + ':' + rejIds"))
+Write-Output ("VOU20H_APP_POLL=" + $app1.Content.Contains("var duePoll = VOU.polls % 6 === 0;"))
+Write-Output ("VOU20H_APP_BADGE=" + $app1.Content.Contains("(Number(res.counts && res.counts.rejected) || 0)"))
+Write-Output ("VOU20H_APP_COPY_BIND=" + $app1.Content.Contains("data-rej-copy"))
+Write-Output ("VOU20H_HTML_CONTAINER=" + $home1.Content.Contains('id="myVouRejected"'))
+Write-Output ("VOU20H_HTML_TIP=" + $home1.Content.Contains("会立即进入待处理提醒，请尽快重新提交审核"))
+Write-Output ("VOU20H_CSS_REJ=" + $cs1.Content.Contains('.vou-tag.vou-rejected { background: #c02626'))
+
+# ---- 20261124a：红包雨（品牌级 5 分钟 H5 切换）----
+#   ① 服务端状态机：开关 + 时间戳窗口 + 扫码动态选链接（只认中转码）+ 触发越权拦截
+Write-Output ("RAIN24A_SRV_CONST=" + $sv.Contains('const RAIN_WINDOW_SEC = (function () {'))
+Write-Output ("RAIN24A_SRV_ACTIVE=" + $sv.Contains('function brandRainActive(brand, t) {'))
+Write-Output ("RAIN24A_SRV_TARGET=" + $sv.Contains('function rainTargetUrl(log, t) {'))
+Write-Output ("RAIN24A_SRV_DENY=" + $sv.Contains('function rainTriggerDeny(u, brand) {'))
+Write-Output ("RAIN24A_SRV_ROUTE=" + $sv.Contains("'POST /api/my/rain/start': async (req, res, body) => {"))
+Write-Output ("RAIN24A_SRV_STATUS=" + $sv.Contains("'GET /api/my/rain/status': async (req, res, query) => {"))
+Write-Output ("RAIN24A_SRV_REDIRECT=" + $sv.Contains('const target = rainTargetUrl(log);'))
+Write-Output ("RAIN24A_SRV_RELAY_GUARD=" + $sv.Contains('if (!log || log.relay === false) return buildTargetUrl(log);'))
+#   ② 运行时状态隔离：品牌整表重建时 rainUntil/rainBy 只从旧值继承，绝不接受前端提交
+Write-Output ("RAIN24A_SRV_INHERIT=" + $sv.Contains('rainUntil: Number(prev.rainUntil || 0),'))
+Write-Output ("RAIN24A_SRV_INHERIT_BY=" + $sv.Contains("rainBy: prev.rainBy || '',"))
+Write-Output ("RAIN24A_SRV_OLDINDEX=" + $sv.Contains('db.brands.forEach(b => { oldById[b.id] = b; });'))
+#   ③ 品牌下发配置 + 幂等（窗口内不续期）
+Write-Output ("RAIN24A_SRV_GET=" + $sv.Contains('rainOpen: b.rainOpen === true,'))
+Write-Output ("RAIN24A_SRV_IDEMPOTENT=" + $sv.Contains('if (until > t) {'))
+Write-Output ("RAIN24A_SRV_AUDIT=" + $sv.Contains("secLog('rain-start', {"))
+#   ④ 单机镜像双份同步
+Write-Output ("RAIN24A_STORE_ACTIVE=" + $st1.Content.Contains('function brandRainActive(brand, t) {'))
+Write-Output ("RAIN24A_STORE_START=" + $st1.Content.Contains('rainStart: function (brandId) {'))
+Write-Output ("RAIN24A_STORE_STATUS=" + $st1.Content.Contains('rainStatus: function (brandId) {'))
+Write-Output ("RAIN24A_STORE_INHERIT=" + $st1.Content.Contains('copy.rainUntil = Number(prev.rainUntil || 0);'))
+Write-Output ("RAIN24A_STORE_DENY=" + $st1.Content.Contains('function rainTriggerDeny(u, brand, data) {'))
+#   ⑤ 前端：顾问按钮按品牌配置显隐 + 服务端时间校准倒计时；管理端品牌页开关与链接
+Write-Output ("RAIN24A_APP_CARD=" + $app1.Content.Contains('function refreshRainCard() {'))
+Write-Output ("RAIN24A_APP_ELIGIBLE=" + $app1.Content.Contains('b.rainOpen === true && b.relay !== false && b.rainUrl'))
+Write-Output ("RAIN24A_APP_CLICK=" + $app1.Content.Contains('Store.rainQr(b.id, S.activityId, S.storeId).then(function (r) {'))
+Write-Output ("RAIN24A_APP_TICK=" + $app1.Content.Contains('S.rainUntil = Date.now() + Number(remainSec) * 1000;'))
+Write-Output ("RAIN24A_APP_BRAND_UI=" + $app1.Content.Contains('data-k="rainOpen"'))
+Write-Output ("RAIN24A_APP_COLLECT=" + $app1.Content.Contains('rainUrl: rainUrlBox ? rainUrlBox.value.trim()'))
+Write-Output ("RAIN24A_APP_GUARD=" + $app1.Content.Contains('var rainBad = brands
