@@ -1,0 +1,311 @@
+��
+# 这几条探针刻意只用 ASCII 片段断言：ps1 本身是 JS 模板字符串产物，
+#   写 u-转义会被模板提前变成真字符，反而匹配不上源码。
+Write-Output ("SRV_LOG_STORE_BADRE=" + ($sv.Contains('BAD_RE = /[') -and $sv.Contains('ufffd?]/;')))
+Write-Output ("SRV_LOG_STORE_KINDOF=" + ($sv.Contains('const kindOf = v => {') -and $sv.Contains("return 'empty';") -and $sv.Contains("? 'lost' : 'question';")))
+Write-Output ("SRV_LOG_STORE_ISBAD=" + $sv.Contains('const isBad = v => {'))
+Write-Output ("SRV_LOG_STORE_BYKIND=" + ($sv.Contains('const byKind = { lost: 0, question: 0, empty: 0 };') -and $sv.Contains('byKind: byKind')))
+Write-Output ("SRV_LOG_STORE_LOGKINDS=" + $sv.Contains("' logKinds=lost:' + lg.byKind.lost"))
+# 本版最该守的一条：问号只许在「门店名回填」这一处当丢字标记。
+#   BAD_RE 全库必须只出现 3 次（声明 1 + isBad 1 + clean 1）且都在函数体里；
+#   一旦被搬进全局的 looksGarbled，合法数据里的问号就会被当乱码，count 立刻大于 3。
+$badReCount = ([regex]::Matches($sv, 'BAD_RE')).Count
+Write-Output ("SRV_LOG_STORE_BADRE_SCOPED=" + ($badReCount -eq 3 -and $fnBody.Contains('const BAD_RE')) + "  count=" + $badReCount)
+Write-Output ("SRV_LOG_STORE_ROUTE_KIND=" + ($sv.Contains('byKind: rep.byKind') -and $sv.Contains("' / 问号 ' + rep.byKind.question")))
+Write-Output ("SRV_LOG_STORE_AUDIT_KIND=" + $sv.Contains("' 条（乱码 ' + rep.byKind.lost"))
+# ---- 20261015b 新增：获奖信息收集（销售专属码 + 扫码登记 + 搜索/筛选/发放状态） ----
+Write-Output ("SRV_COLLECT_PAGE=" + ($sv.Contains("pathname.startsWith('/c/')") -and $sv.Contains('function collectPage(tk, opts) {')))
+Write-Output ("SRV_COLLECT_SUBMIT=" + $sv.Contains("'POST /api/collect'"))
+Write-Output ("SRV_COLLECT_QR=" + $sv.Contains("'POST /api/my/recovery/collect-qr'"))
+Write-Output ("SRV_COLLECT_LIST=" + $sv.Contains("'GET /api/admin/recovery/collects'"))
+Write-Output ("SRV_COLLECT_CSV=" + $sv.Contains("'GET /api/admin/recovery/collects.csv'"))
+Write-Output ("SRV_COLLECT_STATUS_ROUTE=" + $sv.Contains("'POST /api/admin/recovery/collects/status'"))
+# 发放状态红线：status 只在专门接口里改（normalizeCollectClaim 只认 pending/issued 两态）
+Write-Output ("SRV_COLLECT_NORM_STATUS=" + $sv.Contains("status: o.status === 'issued' ? 'issued' : 'pending'"))
+# 明细接口与 CSV 导出必须共用同一个 filterClaimRows（口径不许分叉）
+Write-Output ("SRV_COLLECT_FILTER_FN=" + $sv.Contains('function filterClaimRows(rows, f)'))
+Write-Output ("SRV_COLLECT_FILTER_SHARED=" + ($sv.Contains('filterClaimRows(all, body)') -and $sv.Contains('filterClaimRows(collectClaimRows(camp), body)')))
+# 审计不落姓名手机号：collect-submit 与 collect-status 两处 secLog 都只记期次/动作
+Write-Output ("SRV_COLLECT_AUDIT_NOSPII=" + ($sv.Contains("secLog('collect-submit'") -and $sv.Contains("secLog('collect-status'")))
+# ---- 20261016a 新增：公告图片上传（魔术字节判类型 + /uploads/ 落盘 + URL 白名单）----
+# ① 上传接口存在（走 requireAdmin：未登录 401 / 销售 403）
+Write-Output ("SRV_ANN_IMG_ROUTE=" + $sv.Contains("'POST /api/admin/announcements/image'"))
+# ② 类型判定看魔术字节，不信任前端自报的 mime/扩展名（否则 .svg 改名 .png 可执行 = 存储型 XSS）
+Write-Output ("SRV_ANN_SNIFF=" + $sv.Contains("function sniffImageExt(buf) {"))
+Write-Output ("SRV_ANN_DECODE=" + $sv.Contains("function decodeImageDataUrl(s) {"))
+# ③ 落库 URL 白名单：只认 /uploads/ 相对路径（挡掉外部 http / data: / 路径穿越）
+Write-Output ("SRV_ANN_URLRE=" + $sv.Contains("ANN_IMG_URL_RE = /^"))
+# ④ 限额：单张 2MB、每条最多 6 张
+Write-Output ("SRV_ANN_LIMITS=" + ($sv.Contains("ANN_IMG_MAX_BYTES = 2 * 1024 * 1024") -and $sv.Contains("ANN_IMG_MAX_COUNT = 6")))
+# ⑤ 图片从 UPLOAD_DIR 取（写死 ROOT 时目录不在 ROOT 下就全 404 —— 用例抓出来的真 bug）
+Write-Output ("SRV_ANN_UPLOADDIR=" + ($sv.Contains("process.env.RPQ_UPLOAD_DIR") -and $sv.Contains("path.join(UPLOAD_DIR, path.basename(norm))")))
+# ⑥ 静态白名单放行 uploads/ 下的图片扩展名（注释原文，含「不放行 svg」的说明）
+Write-Output ("SRV_ANN_STATIC=" + $sv.Contains("只放行 uploads/ 下的"))
+# ⑦ 保存校验：文字与图片至少一样（只判 content 则纯图公告存不进去）
+Write-Output ("SRV_ANN_SAVE_EITHER=" + $sv.Contains("公告内容与图片不能同时为空"))
+# ⑧ 审计只记文件名与字节数，绝不落 dataURL（几 MB base64 会撑爆审计文件）
+Write-Output ("SRV_ANN_AUDIT=" + $sv.Contains("secLog('announce-image'"))
+# ---- 20261016a：公告表单与列表的 HTML 结构（少了这块，JS 再对也没处可挂）----
+# 注意：HTML 属性是双引号，所以这里用 PS 单引号串包双引号（写成单引号串会假失败）
+Write-Output ("HTML_ANN_IMG_INPUT=" + $home1.Content.Contains('id="annImgInput"'))
+Write-Output ("HTML_ANN_IMG_PICK=" + $home1.Content.Contains('id="btnAnnImgPick"'))
+Write-Output ("HTML_ANN_IMG_LIST=" + $home1.Content.Contains('id="annImgList"'))
+Write-Output ("HTML_ANN_TH_IMG=" + $home1.Content.Contains("<th>图片</th>"))
+# ---- 20261016b 新增：模拟登录（管理员免密进某个顾问的后台）----
+# 服务端（server.js）：
+# ① 两条路由都在（发起 / 退出）
+Write-Output ("SRV_IMP_ROUTE=" + $sv.Contains("'POST /api/admin/users/impersonate'"))
+Write-Output ("SRV_IMPSTOP_ROUTE=" + $sv.Contains("'POST /api/impersonate-stop'"))
+# ② 不能模拟管理类账号（能模拟 = 免密拿管理员权限，且操作会被记成别人的名字）
+Write-Output ("SRV_IMP_NO_ADMIN=" + ($sv.Contains("roleInfo(target.role).manage") -and $sv.Contains("管理类账号不支持模拟登录")))
+# ③ 不能模拟已停用账号（那人自己都登不进来，模拟出来不是真实视角）
+Write-Output ("SRV_IMP_NO_DISABLED=" + $sv.Contains("该账号已停用，无法模拟登录"))
+# ④ 模拟会话是独立 token：在会话对象上挂 imp 标记
+Write-Output ("SRV_IMP_SESSION=" + $sv.Contains("db.sessions[token].imp = {"))
+# ⑤ 审计带 impBy =「真正的操作人」，认的是**会话标记**不是账号本身（退出模拟立刻恢复）
+Write-Output ("SRV_IMP_AUDIT=" + $sv.Contains("if (st && st.imp) entry.impBy = String(st.imp.byName"))
+# ⑥ 审计接口字段白名单必须放行 impBy（不放行 → 前端永远看不到「谁在模拟」，接口还不报错）
+Write-Output ("SRV_IMP_WHITELIST=" + $sv.Contains("impBy: x.impBy || ''"))
+# ⑦ 退出模拟必须在 PWD_LOCK_FREE 里（否则模拟未改密的顾问时管理员被困在别人账号里）
+Write-Output ("SRV_IMP_PWDLOCK=" + $sv.Contains("他就只能去清浏览器 localStorage 才能脱身"))
+Write-Output ("SRV_IMP_AUDITTYPE=" + ($sv.Contains("secLog('impersonate',") -and $sv.Contains("secLog('impersonate-stop',")))
+# ⑧ 刻意不动对方的登录统计（不是他本人登录，算了会让登录看板说谎）
+Write-Output ("SRV_IMP_NO_LOGINCOUNT=" + $sv.Contains("不动对方的登录次数与最近登录时间"))
+# 前端（index.html / app.js / store.js）：
+Write-Output ("HTML_IMP_BAR=" + $home1.Content.Contains('id="impBar"'))
+Write-Output ("APP_IMP_START=" + $app1.Content.Contains("function startImpersonate(userId)"))
+Write-Output ("APP_IMP_EXIT=" + $app1.Content.Contains("function exitImpersonate()"))
+Write-Output ("APP_IMP_BAR_RENDER=" + $app1.Content.Contains("'<b>模拟登录中</b>'"))
+Write-Output ("APP_IMP_KEY=" + $app1.Content.Contains("var IMP_KEY = 'rpq.imp.v1';"))
+Write-Output ("APP_IMP_BTN=" + $app1.Content.Contains('data-act="imp"'))
+Write-Output ("APP_IMP_LABEL=" + $app1.Content.Contains("'impersonate': '模拟登录'"))
+Write-Output ("STORE_IMP_FN=" + ($st1.Content.Contains("impersonate: function (userId)") -and $st1.Content.Contains("impersonateStop: function ()")))
+Write-Output ("STORE_IMP_TOKEN=" + ($st1.Content.Contains("useToken: function (token)") -and $st1.Content.Contains("useLocalUser: function (userId)")))
+Write-Output ("STORE_IMP_GETTER=" + $st1.Content.Contains("get imp() { return state.imp; }"))
+# ---- 20260929b 服务端探针（$sv 在此之后才可用，别往前挪）----
+$ebCount = ([regex]::Matches($sv, [regex]::Escape('ensureBrand('))).Count
+Write-Output ("SRV_BRAND_AUTOCREATE_ONLY_1=" + ($ebCount -eq 2) + "  count=" + $ebCount)
+Write-Output ("SRV_GHOST_ENDPOINT=" + $sv.Contains("'POST /api/admin/fix-ghost-brands'"))
+Write-Output ("SRV_GHOST_TARGET_FN=" + ($sv.Contains('function ghostBrandTarget(') -and $sv.Contains('function defaultActivityFor(')))
+Write-Output ("SRV_UNMATCHED_BRANDS=" + $sv.Contains('unmatchedBrands'))
+Write-Output ("SRV_NO_AUTOCREATE_BRAND_STORE=" + (-not $sv.Contains("ensureBrand(brandName, '')")))
+Write-Output ("SRV_NO_AUTOCREATE_BRAND_SCOPE=" + (-not $sv.Contains('if (!b && autoCreate) b = ensureBrand(nm).brand;')))
+Write-Output ("SRV_NO_AUTOCREATE_BRAND_USER=" + (-not $sv.Contains('brand = ensureBrand(bRef.wantName).brand;')))
+# ---- 20260930a 服务端探针：生成记录/溯源展示顾问大区·小区 ----
+Write-Output ("SRV_LOG_GEO_FN=" + $sv.Contains('function logGeoOf(u)'))
+Write-Output ("SRV_LOG_GEO_FALLBACK=" + $sv.Contains('const g = regionFromStores(u);'))
+Write-Output ("SRV_LOGS_ROW_GEO=" + ($sv.Contains('region: g.region, district: g.district')))
+Write-Output ("SRV_LOGS_SEARCH_GEO=" + $sv.Contains('g.region.includes(q)'))
+Write-Output ("SRV_TRACE_GEO=" + $sv.Contains('region: logGeoOf(user).region, district: logGeoOf(user).district'))
+Write-Output ("SRV_RELINK_LOGS_FN=" + $sv.Contains('function relinkLogsToUsers(d)'))
+Write-Output ("SRV_RELINK_LOGS_BOOT=" + $sv.Contains('BOOT_LOG_RELINKED = relinkLogsToUsers(db)'))
+# ---- 登录计数历史回填探针 ----
+Write-Output ("SRV_LOGIN_BACKFILL_FN=" + $sv.Contains('function backfillLoginCounts(d)'))
+Write-Output ("SRV_LOGIN_BACKFILL_BOOT=" + $sv.Contains('BOOT_LOGIN_BACKFILLED = backfillLoginCounts(db)'))
+# 顾问名单更新后必须立刻自愈（服务不重启），不能只靠启动自愈
+Write-Output ("SRV_LOGIN_BACKFILL_IMPORT=" + $sv.Contains('const loginBackfilled = backfillLoginCounts(db)'))
+Write-Output ("SRV_LOGIN_BACKFILL_DAY=" + ($sv.Contains('dayTouched') -and $sv.Contains('cntToday')))
+# 审计日志永久保留：独立 append-only 文件 + 启动灌回缓存 + 一次性迁移
+Write-Output ("SRV_SECLOG_FILE=" + $sv.Contains("const SEC_LOG_FILE_MAX_BYTES = 8 * 1024 * 1024"))
+Write-Output ("SRV_SECLOG_APPEND=" + $sv.Contains('function appendSecLogFile(entry)'))
+Write-Output ("SRV_SECLOG_LOAD=" + $sv.Contains('function loadSecLogFromFile()'))
+Write-Output ("SRV_SECLOG_MIGRATE=" + $sv.Contains('条历史审计迁移到 security.log.jsonl'))
+# 明细必须先 append 落盘，再进内存缓存（顺序反了就等于没永久保存）
+Write-Output ("SRV_SECLOG_APPEND_FIRST=" + $sv.Contains('    appendSecLogFile(entry);'))
+Write-Output ("SRV_SECLOG_CAP5000=" + $sv.Contains('const SEC_LOG_MAX = 5000;'))
+# 旧行为必须消失：不再有 SEC_LOG_MAX = 2000
+Write-Output ("SRV_SECLOG_OLD2000_GONE=" + (-not $sv.Contains('const SEC_LOG_MAX = 2000;')))
+Write-Output ("SRV_AUDIT_GEO=" + $sv.Contains('region: geo.region, district: geo.district'))
+Write-Output ("SRV_AUDIT_ADV_GEO=" + $sv.Contains('region: r.region, district: r.district'))
+# ---- 20260930b 服务端探针：大区 / 小区 筛选 + 下拉候选值下发 ----
+Write-Output ("SRV_GEO_NONE_KEY=" + $sv.Contains("const GEO_NONE_KEY = '__none__'"))
+Write-Output ("SRV_GEO_QUERY_PARAM=" + ($sv.Contains("String(query.region || '')") -and $sv.Contains("String(query.district || '')")))
+Write-Output ("SRV_GEO_FILTER=" + $sv.Contains('if (wantRegion === GEO_NONE_KEY)'))
+Write-Output ("SRV_GEO_FACETS=" + ($sv.Contains('geoFacets: geoFacet') -and $sv.Contains('geoNoneKey: GEO_NONE_KEY')))
+# ---- 20260930c 服务端探针：品牌维度只认品牌表 + 残影治理 ----
+#    ① 品牌维度的名字只认表：brandId 有效取权威名；乱码副本**永不**成为分组名
+Write-Output ("SRV_BRAND_DIM_FN=" + $sv.Contains('function brandDimName(brandId, brandName)'))
+Write-Output ("SRV_BRAND_DIM_STORE=" + $sv.Contains("case 'brand': return brandDimName(s.brandId, s.brandName);"))
+Write-Output ("SRV_BRAND_DIM_LOG=" + $sv.Contains("case 'brand': return brandDimName(l.brandId, l.brandName);"))
+Write-Output ("SRV_BRAND_DIM_AUTH=" + $sv.Contains("const byId = db.brands.find(b => String(b.id) === id);"))
+Write-Output ("SRV_BRAND_DIM_GARBLED_DROP=" + $sv.Contains('if (looksGarbled(nm)) {'))
+Write-Output ("SRV_BRAND_DIM_MUST_EXIST=" + $sv.Contains("if (db.brands.some(b => String(b.name || '').trim() === nm)) return nm;"))
+#    ② 残影治理（只读体检 → 二次确认 → 才动）：drop / move / keep 三态
+Write-Output ("SRV_DANGLING_PLAN=" + ($sv.Contains('const dPlan = []') -and $sv.Contains('const brandIdSet = new Set(db.brands.map(b => String(b.id)));')))
+Write-Output ("SRV_DANGLING_TWIN=" + $sv.Contains('const twinOf = (s, target) =>'))
+Write-Output ("SRV_DANGLING_3STATE=" + $sv.Contains("action: twin ? 'drop' : (t ? 'move' : 'keep')"))
+Write-Output ("SRV_DANGLING_DEDUP_REV=" + $sv.Contains('for (let i = db.stores.length - 1; i >= 0; i--)'))
+Write-Output ("SRV_DANGLING_OUT=" + ($sv.Contains('dangling: {') -and $sv.Contains('dropped, homed,')))
+Write-Output ("SRV_DANGLING_SCOPE_CLEAN=" + $sv.Contains('u.scope.brands = u.scope.brands.filter(id => db.brands.some(b => b.id === id));'))
+Write-Output ("SRV_DANGLING_AUDIT=" + $sv.Contains("msg: '清理空壳品牌 ' + removed + ' 个、品牌残影 ' + dropped + ' 条"))
+#    ③ 导入：跨品牌查找不再要求 forceBrand（否则认不出品牌必然新建重复门店）+ 认不出时保留原归属
+#    ⚠️20261012b 起服务端的跨品牌查找已从 db.stores.find(...) 全表扫**换成索引查表**
+#      （idxStoreAdvisorId / idxStoreAdvisorName），原来那条 db.stores.find(x => ...) 的字面量
+#      自然就不存在了 —— 断言改成「索引版存在 + 全表扫版不再出现在 hot path」。
+#      镜像 store.js 没跟着改（单机模式不做门店导入），仍按它的 filter 写法断言。
+Write-Output ("SRV_IMPORT_LOOKUP_FREEBRAND=" + ($sv.Contains("idxStoreAdvisorId.get(advisor.id + '|' + storeId)") -and $sv.Contains("idxStoreAdvisorName.get(advisor.id + '|' + storeName)")))
+Write-Output ("SRV_IMPORT_KEEP_ORIG=" + ($sv.Contains('if (brandId || !s.brandId) { s.brandId = brandId; s.brandName = brandLabel; }') -and $sv.Contains('if (activityId || !s.activityId) { s.activityId = activityId; s.activityName = activityLabel; }')))
+Write-Output ("SRV_NORM_SCAN_LIMIT=" + $sv.Contains('function normScanLimit'))
+Write-Output ("SRV_QUOTA_LEFT=" + $sv.Contains('function quotaLeft'))
+Write-Output ("SRV_CONSUME_QUOTA=" + $sv.Contains('function consumeQuota'))
+Write-Output ("SRV_QUOTA_ENDPOINT=" + $sv.Contains("'POST /api/admin/logs/quota'"))
+Write-Output ("SRV_QUOTA_MSG=" + ($sv.Contains('const QUOTA_WARN_TEXT') -and $sv.Contains('扫描次数过多，已失效')))
+Write-Output ("SRV_QUOTA_OLD_GONE=" + (-not $sv.Contains('限额已用完')))
+Write-Output ("SRV_RESET_QUOTA_PERM=" + $sv.Contains('resetQuota: info.manage'))
+Write-Output ("SRV_DAY_EDGE=" + $sv.Contains('function dayEdgeMs'))
+Write-Output ("SRV_CLEAR_STORES_PERM=" + $sv.Contains("clearStores: info.key === 'admin'"))
+Write-Output ("SRV_ONLY_FIXED_DUR=" + $sv.Contains('不支持的有效期，请在页面提供的档位中选择'))
+Write-Output ("SRV_LONGLIVE=" + $sv.Contains('isLongLiveLog'))
+# ---- 本次（20260930d）：概览页新增「累计扫描次数」 ----
+#    ① 卡片在页面上，且紧跟「累计核销二维码」（张数）之后 —— 顺序反了就成了「先看次数再看张数」，对照起来别扭
+#    ⚠️这里必须带上 </span> 尾巴：源文件里这两个词在**注释**里也出现过（注释在前、渲染在后），
+#      只比对裸词会让 IndexOf 撞上注释，顺序断言直接假报警。
+Write-Output ("APP_OV_SCAN_CARD=" + $app1.Content.Contains('累计扫描次数</span>'))
+Write-Output ("APP_OV_SCAN_ORDER=" + ($app1.Content.IndexOf('累计核销二维码</span>') -ge 0 -and $app1.Content.IndexOf('累计核销二维码</span>') -lt $app1.Content.IndexOf('累计扫描次数</span>')))
+#    ② 口径必须是「次数求和」：Σ redeemCount。曾经的写法是按张数 filter(redeemCount>0).length，
+#       那跟「累计核销二维码」是同一个数，等于没加 —— 这条断言就是拦住它被改回去。
+Write-Output ("APP_OV_SCAN_SUM=" + $app1.Content.Contains('var scanTotal = hasL ? (S.logStats ? S.logStats.scans : S.logs.reduce(function (n, l) { return n + Number(l.redeemCount || 0); }, 0)) : null;'))
+Write-Output ("APP_OV_SCAN_RENDER=" + $app1.Content.Contains('dash(scanTotal)'))
+#    ③ 卡片上的 hover 提示写清口径（含同一张码扫多次累加），避免被误读成「核销次数」
+Write-Output ("APP_OV_SCAN_TITLE=" + $app1.Content.Contains('同一张码扫多次逐次累加'))
+#    ④ 单机（无后端）模式下概览也要有数：localFilterLogs 的输出行必须带 redeemCount
+Write-Output ("STORE_LOG_ROW_REDEEM=" + $st1.Content.Contains('c.redeemCount = localScanCount(l);'))
+# ---- 本次改动的服务端与镜像（server.js 403，只能读磁盘） ----
+Write-Output ("SRV_VALIDITY_BUCKETS=" + ($sv.Contains('const VALIDITY_BUCKETS') -and $sv.Contains('const VALIDITY_BUCKET_KEYS')))
+Write-Output ("SRV_VALIDITY_FN=" + ($sv.Contains('function validityBucketOf') -and $sv.Contains('function buildValidityStats')))
+Write-Output ("SRV_VALIDITY_FILTER=" + $sv.Contains('VALIDITY_BUCKET_KEYS.indexOf(wantValidity)'))
+Write-Output ("SRV_VALIDITY_OUT=" + $sv.Contains('validityOrder: VALIDITY_BUCKET_KEYS'))
+# ---- 20261012a（上一版，仍然守卫）：服务端必须放行 720 分钟（12 小时），且 720 落「8 小时~1 天」档 ----
+Write-Output ("SRV_ALLOW_720=" + $sv.Contains('const allowed = [10, 30, 60, 480, 1, 5, 720, 1440, 0];'))
+Write-Output ("SRV_BUCKET_720_D1=" + $sv.Contains("if (n <= 1440) return 'd1';"))
+# ---- 请求体上限（20261130b 起 96MB；此前 20261012b 由 1MB→20MB） ----
+Write-Output ("SRV_MAXBODY_96M=" + $sv.Contains('const MAX_BODY = 96 * 1024 * 1024;'))
+Write-Output ("SRV_MAXBODY_OLD_1M_GONE=" + (-not $sv.Contains('const MAX_BODY = 1024 * 1024;')))
+Write-Output ("SRV_413_SAYS_96M=" + $sv.Contains('请求体过大（上限 96MB）'))
+Write-Output ("SRV_413_OLD_1M_GONE=" + (-not $sv.Contains('请求体过大（上限 1MB）')))
+# 流式硬顶 112MB（比 96MB 留 16MB 余量：Content-Length 与实际解码后长度可能略有出入）
+Write-Output ("SRV_STREAM_CAP_112M=" + $sv.Contains('const MAX_BODY_STREAM = 112 * 1024 * 1024;'))
+# readBody 必须按**字节**累计（Buffer.length），不能再用字符串 .length ——
+# 门店名/大区全是中文（UTF-8 每字 3 字节），按字符数算会把 20MB 的上限悄悄放大到 60MB 才拦。
+Write-Output ("SRV_READBODY_BYTES=" + ($sv.Contains('size += c.length;') -and $sv.Contains("Buffer.concat(chunks).toString('utf8')")))
+# ---- 20261012b（上一版，仍然守卫）：② 门店导入性能（索引查找 + 快速哈希）----
+#    ① 循环外建索引：8 张 Map + 3 个 O(1) 查找器（缺一个就等于瓶颈没拆干净）
+Write-Output ("SRV_IDX_USER_EMP=" + $sv.Contains('const idxUserByEmp = new Map();'))
+Write-Output ("SRV_IDX_USER_STORE=" + $sv.Contains('const idxUserByStore = new Map();'))
+Write-Output ("SRV_IDX_STORE_KEY=" + $sv.Contains('const idxStoreByKey = new Map();'))
+Write-Output ("SRV_IDX_STORE_ADV=" + ($sv.Contains('const idxStoreAdvisorId = new Map();') -and $sv.Contains('const idxStoreAdvisorName = new Map();')))
+Write-Output ("SRV_IDX_FINDERS=" + ($sv.Contains('const findStoreIdx = (advisorId, brandId, storeId, storeName) =>') -and $sv.Contains('const findAdvisorIdx = (name, empId) =>') -and $sv.Contains('const findAdvisorByStoreIdx = (storeId) =>')))
+#    ② hot path 里**不能**再出现全表扫描版（负面断言：把瓶颈加回来就报警）
+Write-Output ("SRV_LOOP_NO_FINDSTORE=" + (-not $sv.Contains('let s = findStore(advisor.id')))
+Write-Output ("SRV_LOOP_USES_IDX=" + $sv.Contains('let s = findStoreIdx(advisor.id, brandId, storeId, storeName);'))
+Write-Output ("SRV_LOOP_ADV_IDX=" + $sv.Contains("if (!s && storeId) s = idxStoreAdvisorId.get(advisor.id + '|' + storeId) || null;"))
+Write-Output ("SRV_LOOP_ADVISOR_IDX=" + $sv.Contains('let advisor = findAdvisorIdx(advisorName, empId);'))
+#    ③ 索引写回：中途新建顾问 / 新建门店必须同步进索引，否则同批数据会重复建
+Write-Output ("SRV_IDX_WRITEBACK_USER=" + $sv.Contains('if (e2 && !idxUserByEmp.has(e2)) idxUserByEmp.set(e2, advisor);'))
+Write-Output ("SRV_IDX_WRITEBACK_STORE=" + $sv.Contains('if (!idxStoreByKey.has(combo)) idxStoreByKey.set(combo, s);'))
+#    ④ createAdvisor 必须用**快速哈希**（这条是本版最关键的安全/性能取舍，改回去=18 分钟阻塞）
+Write-Output ("SRV_CREATEADVISOR_FAST=" + $sv.Contains('pwd: pwdHashV1(salt, String(empId).trim()), pwdVer: 1, pwdIsDefault: true, mustChange: false,'))
+Write-Output ("SRV_CREATEADVISOR_NO_PBKDF2=" + (-not $sv.Contains('pwd: hashPwd(salt, String(empId).trim()), pwdVer: 2')))
+#    ⑤ 首次登录仍能就地升级为 PBKDF2（安全不能因为图快而丢掉）
+Write-Output ("SRV_LOGIN_UPGRADE_KEPT=" + ($sv.Contains('async function upgradePwdHash(u, pwd)') -and $sv.Contains('await upgradePwdHash(u, password)')))
+#    ⑥ verifyPwdAsync 保持「先 v1 快路径、再 v2 兜底」的顺序（顺序反了=每次登录白等 90ms）
+Write-Output ("SRV_VERIFY_V1_FIRST=" + $sv.Contains("if (u.pwd === pwdHashV1(u.salt, p)) return true;"))
+# ==================== 本次（20261014a）：管理后台「公告」群发 + 顾问端登录弹窗 ====================
+# ---- ① 服务端：枚举、判定链、权限、路由、备份 ----
+Write-Output ("SRV_ANN_SCOPES=" + $sv.Contains("const ANN_SCOPES = ['all', 'role', 'brand', 'region', 'district', 'custom'];"))
+Write-Output ("SRV_ANN_FREQS=" + $sv.Contains("const ANN_FREQS = ['once', 'daily', 'login', 'total'];"))
+# ⚠️这条是本版**最要命**的守卫：枚举常量必须声明在「let db = ensureAdmin(load());」这一行的**之前**。
+#   声明写在后面 → load() 里 normalizeAnnouncement() 读它抛 ReferenceError → 被 load() 的
+#   try/catch 吞掉 → 直接退回 defaultData()，**整库数据（顾问/门店/记录）全丢**。
+#   症状是「重启后什么都没了」，而启动日志一片正常。
+Write-Output ("SRV_ANN_CONST_BEFORE_DB=" + ($sv.IndexOf('const ANN_SCOPES') -ge 0 -and $sv.IndexOf('const ANN_SCOPES') -lt $sv.IndexOf("let db = ensureAdmin(load());")))
+Write-Output ("SRV_ANN_NORMALIZE=" + $sv.Contains('function normalizeAnnouncement(raw, old)'))
+Write-Output ("SRV_ANN_DUE_FN=" + $sv.Contains('function annDueForUser(ann, u)'))
+Write-Output ("SRV_ANN_STAT_ON_USER=" + ($sv.Contains('function annStatOf(u, id)') -and $sv.Contains('function annMarkShown(u, id)') -and $sv.Contains('annMarkShown(u, ann.id)') -and $sv.Contains('if (!annDueForUser(ann, u)) return sendJson(res, { ok: true, counted: false });')))
+Write-Output ("SRV_ANN_KEYS_FN=" + $sv.Contains('function annKeysOf(u, dim)'))
+Write-Output ("SRV_ANN_NO_MANAGE=" + ($sv.Contains('function annMatchesUser(ann, u)') -and $sv.Contains('if (roleInfo(u.role).manage) return false;')))
+Write-Output ("SRV_ANN_CLIENT_WHITELIST=" + $sv.Contains('function announcementForClient(ann)'))
+Write-Output ("SRV_ANN_PERM=" + $sv.Contains('announce: info.settings,'))
+Write-Output ("SRV_ANN_ROUTES=" + ($sv.Contains("'GET /api/admin/announcements'") -and $sv.Contains("'POST /api/admin/announcements'") -and $sv.Contains("'POST /api/admin/announcements/delete'") -and $sv.Contains("'POST /api/admin/announcements/reset'")))
+Write-Output ("SRV_ANN_MY_ROUTES=" + ($sv.Contains("'GET /api/my/announcements'") -and $sv.Contains("'POST /api/my/announcements/ack'")))
+Write-Output ("SRV_ANN_AUDIT=" + $sv.Contains("secLog('announce'"))
+Write-Output ("SRV_ANN_BACKUP_EXPORT=" + $sv.Contains('announcements: db.announcements || []'))
+Write-Output ("SRV_ANN_BACKUP_IMPORT=" + $sv.Contains('db.announcements = d.announcements.map'))
+# ---- ② index.html：页签 + 页签体 + 全部控件 ----
+Write-Output ("HTML_ANN_TAB=" + $home1.Content.Contains('data-tab="announce"'))
+Write-Output ("HTML_ANN_BODY=" + $home1.Content.Contains('id="tab-announce"'))
+Write-Output ("HTML_ANN_CTRLS=" + ($home1.Content.Contains('id="annContent"') -and $home1.Content.Contains('id="annTitle"') -and $home1.Content.Contains('id="annScope"') -and $home1.Content.Contains('id="annFreq"') -and $home1.Content.Contains('id="annDuration"') -and $home1.Content.Contains('id="annStartAt"') -and $home1.Content.Contains('id="annEndAt"') -and $home1.Content.Contains('id="annEnabled"') -and $home1.Content.Contains('id="annRows"')))
+Write-Output ("HTML_ANN_SCOPE_6=" + ($home1.Content.Contains('<option value="all">全部销售账号') -and $home1.Content.Contains('<option value="role">按职位</option>') -and $home1.Content.Contains('<option value="brand">按品牌') -and $home1.Content.Contains('<option value="region">按大区</option>') -and $home1.Content.Contains('<option value="district">按小区</option>') -and $home1.Content.Contains('<option value="custom">指定顾问</option>')))
+Write-Output ("HTML_ANN_FREQ_4=" + ($home1.Content.Contains('<option value="once">只提醒一次') -and $home1.Content.Contains('<option value="daily">每天提醒 N 次</option>') -and $home1.Content.Contains('<option value="login">每次登录都提醒</option>') -and $home1.Content.Contains('<option value="total">累计提醒 N 次</option>')))
+# ---- ③ app.js：页签接线、强制重拉范围候选、弹窗队列与记账时机 ----
+Write-Output ("APP_ANN_TABNEED=" + $app1.Content.Contains("announce: 'announce',"))
+Write-Output ("APP_ANN_PERMRULE=" + $app1.Content.Contains('announce: function (p) { return p.announce === true; },'))
+# 进页签必须传 true：范围候选来自 S.users / S.brandsList，而 S.users 早在登录时就被
+# loadOverview() 填过（那时通常只有 admin）→「有缓存就跳过」会让范围下拉永远是旧名单。
+Write-Output ("APP_ANN_LOAD_FORCE=" + ($app1.Content.Contains('function loadAnnouncements(refreshOptions)') -and $app1.Content.Contains("if (b.dataset.tab === 'announce') loadAnnouncements(true);") -and $app1.Content.Contains("if (name === 'announce') loadAnnouncements(true);")))
+Write-Output ("APP_ANN_SCOPE_OPTS=" + ($app1.Content.Contains('function annScopeOptions(type)') -and $app1.Content.Contains('function annFreqSync()')))
+Write-Output ("APP_ANN_POPUP=" + ($app1.Content.Contains('function showAnnouncements()') -and $app1.Content.Contains('function annShowQueue(list, i)') -and $app1.Content.Contains('showAnnouncements();')))
+Write-Output ("APP_ANN_ACK_FIRST=" + ($app1.Content.Contains('Store.ackAnnouncement(a.id)') -and $app1.Content.IndexOf('Store.ackAnnouncement(a.id)') -lt $app1.Content.IndexOf("('annOk')")))
+Write-Output ("APP_ANN_YIELD=" + ($app1.Content.Contains('var n = (list[i]._wait || 0) + 1;') -and $app1.Content.Contains('if (n > 15) { annShowQueue(list, i + 1); return; }')))
+Write-Output ("APP_ANN_ESC=" + ($app1.Content.Contains("esc(a.content)") -and $app1.Content.Contains("esc(content)")))
+Write-Output ("APP_ANN_TIMER=" + $app1.Content.Contains('if (sec > 0) {'))
+Write-Output ("APP_ANN_MANUAL_CLOSE=" + $app1.Content.Contains('需手动关闭'))
+# ---- ④ store.js 单机镜像（漏一边 = 「服务器模式有、单机模式没有」） ----
+Write-Output ("STORE_ANN_MIRROR=" + ($st1.Content.Contains('function normalizeAnnouncementLocal(raw, old, newId)') -and $st1.Content.Contains('function annKeysLocal(d, u, dim)') -and $st1.Content.Contains('function annMatchesLocal(a, u, d)') -and $st1.Content.Contains('function annDueLocal(a, u, d)') -and $st1.Content.Contains('function annManageLocal(u)')))
+Write-Output ("STORE_ANN_METHODS=" + ($st1.Content.Contains('listAnnouncements: function') -and $st1.Content.Contains('saveAnnouncement: function') -and $st1.Content.Contains('deleteAnnouncement: function') -and $st1.Content.Contains('resetAnnouncement: function') -and $st1.Content.Contains('myAnnouncements: function') -and $st1.Content.Contains('ackAnnouncement: function')))
+Write-Output ("STORE_ANN_API=" + ($st1.Content.Contains('/api/admin/announcements') -and $st1.Content.Contains('/api/my/announcements/ack')))
+# ---- ⑤ style.css：公告弹窗正文（保留换行、限高可滚） ----
+Write-Output ("CSS_ANN_BODY=" + ($cs1.Content.Contains('.modal .ann-body') -and $cs1.Content.Contains('.modal .ann-foot')))
+# ---- ⑥ 密码档案（2026-10-14b）：本版核心，逐环节钉住 ----
+Write-Output ("SRV_PWD_ARCHIVE_DEFAULT=" + $sv.Contains('pwdArchive: {},'))
+Write-Output ("SRV_PWD_ARCHIVE_NORMALIZE=" + ($sv.Contains('function normalizePwdArchive(raw)') -and $sv.Contains('db.pwdArchive = normalizePwdArchive(db.pwdArchive);')))
+Write-Output ("SRV_PWD_ARCHIVE_FNS=" + ($sv.Contains('function pwdWorthArchiving(u)') -and $sv.Contains('function archiveUserPwd(u, arr)') -and $sv.Contains('function archivePwdsOf(list)') -and $sv.Contains('function takeArchivedPwd(empId)') -and $sv.Contains('function applyArchivedPwd(u)') -and $sv.Contains('function pwdArchiveCount()')))
+# 清空顾问数据：必须**先留档再删**（顺序反了就等于没留档）
+Write-Output ("SRV_ARCHIVE_ON_CLEAR=" + ($sv.Contains('const archived = archivePwdsOf(doomed);') -and ($sv.IndexOf('archivePwdsOf(doomed)') -lt $sv.IndexOf('db.users = db.users.filter'))))
+Write-Output ("SRV_ARCHIVE_ON_DELETE=" + $sv.Contains('const archived = archiveUserPwd(db.users[idx], null) ? 1 : 0;'))
+Write-Output ("SRV_ARCHIVE_APPLY_ON_IMPORT=" + ($sv.Contains('if (applyArchivedPwd(nu)) restored++;') -and $sv.Contains('function applyArchivedPwd(u)')))
+Write-Output ("SRV_ARCHIVE_APPLY_ON_CREATE_ADVISOR=" + ($sv.Contains('  db.users.push(u);') -and $sv.Contains('  applyArchivedPwd(u);')))
+# 只归档「已改过密码」的人：密码还是工号的留档既无意义、又多存敏感数据
+Write-Output ("SRV_ARCHIVE_ONLY_CHANGED=" + ($sv.Contains('function pwdWorthArchiving(u)') -and $sv.Contains('return !!(u && u.empId && u.salt && u.pwd && pwdChanged(u));')))
+# 取回即消费（防无限增长 + 防工号复用串密码）
+Write-Output ("SRV_ARCHIVE_CONSUME=" + ($sv.Contains('  delete db.pwdArchive[emp];') -and $sv.Contains('  const a = db.pwdArchive[emp];')))
+# 绝不恢复 id（恢复了的话门店 advisorId / 记录 userId 的旧引用会复活成幽灵引用）
+# ⚠️用字符类代替 [.] 是为了避开模板字符串里的反斜杠转义（\. 会被吃掉）
+Write-Output ("SRV_ARCHIVE_NO_ID_RESTORE=" + (-not [regex]::IsMatch($sv, 'u[.]id[ ]*=[ ]*a[.]id')))
+# 管理员重置密码后，档案里他的旧记录要一并丢掉（否则重导会跟重置自相矛盾）
+Write-Output ("SRV_ARCHIVE_RESET_DROPS=" + ($sv.IndexOf("archiveUserPwd(u, null);") -gt $sv.IndexOf("u.pwdIsDefault = true;")) )
+Write-Output ("SRV_ARCHIVE_CLEAR_ROUTE=" + $sv.Contains("'POST /api/admin/users/pwd-archive/clear'"))
+Write-Output ("SRV_ARCHIVE_BACKUP_EXPORT=" + $sv.Contains('pwdArchive: db.pwdArchive || {}'))
+Write-Output ("SRV_ARCHIVE_BACKUP_IMPORT=" + ($sv.Contains('db.pwdArchive = normalizePwdArchive(d.pwdArchive);') -and $sv.Contains("if (d.pwdArchive && typeof d.pwdArchive === 'object')")))
+Write-Output ("SRV_ARCHIVE_LIST_API=" + $sv.Contains('archiveTotal: pwdArchiveCount()'))
+Write-Output ("SRV_ARCHIVE_AUDIT=" + ($sv.Contains("secLog('clear-pwd-archive'") -and $sv.Contains('密码已留档')))
+Write-Output ("HTML_ARCHIVE_BTN=" + ($home1.Content.Contains('id="btnClearPwdArchive"') -and $home1.Content.Contains('id="pwdArchiveHint"')))
+Write-Output ("APP_ARCHIVE_HINT_FN=" + ($app1.Content.Contains('function renderPwdArchiveHint()') -and $app1.Content.Contains('renderPwdArchiveHint();') -and $app1.Content.Contains('S.pwdArchiveTotal')))
+Write-Output ("APP_ARCHIVE_NULLBIND=" + $app1.Content.Contains('if ($(''btnClearPwdArchive'')) $(''btnClearPwdArchive'').addEventListener'))
+Write-Output ("APP_ARCHIVE_CLEAR_TEXT=" + ($app1.Content.Contains('密码会先存进「密码档案」') -and $app1.Content.Contains('重新导入名单时按工号自动恢复')))
+Write-Output ("APP_ARCHIVE_TOAST=" + $app1.Content.Contains('位已改密顾问的密码已留档'))
+Write-Output ("APP_ARCHIVE_RESTORED_TEXT=" + $app1.Content.Contains("密码档案恢复 ' + r.restored + ' 人的原密码"))
+Write-Output ("STORE_ARCHIVE_MIRROR=" + ($st1.Content.Contains('function normalizePwdArchiveLocal(raw)') -and $st1.Content.Contains('function archiveUserPwdLocal(d, u)') -and $st1.Content.Contains('function applyArchivedPwdLocal(d, u)') -and $st1.Content.Contains('function pwdArchiveCountLocal(d)')))
+Write-Output ("STORE_ARCHIVE_METHOD=" + ($st1.Content.Contains('clearPwdArchive: function ()') -and $st1.Content.Contains('/api/admin/users/pwd-archive/clear')))
+Write-Output ("STORE_ARCHIVE_HOOKS=" + ($st1.Content.Contains('archiveUserPwdLocal(d, u)') -and $st1.Content.Contains('applyArchivedPwdLocal(d, nu)') -and $st1.Content.Contains('applyArchivedPwdLocal(d, advisor)') -and $st1.Content.Contains('pwdArchive: {}')))
+#    ⑦ 顾问名单导入的快速哈希**必须保留**（这条从 ae 版就在，是本版策略的先例）
+Write-Output ("SRV_BULK_FAST_HASH_KEPT=" + $sv.Contains("pwd: pwdHashV1(salt, empId), pwdVer: 1, pwdIsDefault: true, mustChange: false,"))
+Write-Output ("SRV_VOID_FN=" + ($sv.Contains('function isVoided') -and $sv.Contains('const VOID_WARN_TEXT')))
+Write-Output ("SRV_VOID_ENDPOINT=" + $sv.Contains("'POST /api/admin/logs/void'"))
+Write-Output ("SRV_VOID_STATUS=" + ($sv.Contains("voided: '作废'") -and $sv.Contains("reason: 'voided'")))
+Write-Output ("SRV_VOID_BEFORE_EXPIRE=" + $sv.Contains('作废优先于过期'))
+Write-Output ("SRV_VOID_MODAL=" + ($sv.Contains('function showVoid') -or $sv.Contains('showVoid()')))
+Write-Output ("STORE_LOCAL_VALIDITY=" + ($st1.Content.Contains('var LOCAL_VALIDITY_BUCKETS') -and $st1.Content.Contains('function localValidityBucketOf')))
+Write-Output ("STORE_LOCAL_VOID=" + $st1.Content.Contains('voidedAt'))
+# ---- 本次改动④：顾问管理页「登录情况看板」+ 密码/登录次数筛选 ----
+Write-Output ("HTML_USER_BOARD=" + ($home1.Content.Contains('id="userLoginStats"') -and $home1.Content.Contains('顾问登录情况')))
+Write-Output ("HTML_USER_FILTERS=" + ($home1.Content.Contains('id="userPwdFilter"') -and $home1.Content.Contains('id="userLoginFilter"')))
+Write-Output ("APP_USER_BOARD_FN=" + $app1.Content.Contains('function renderUserBoard'))
+Write-Output ("APP_USER_BOARD_LABELS=" + ($app1.Content.Contains('今日登录次数') -and $app1.Content.Contains('累计登录次数') -and $app1.Content.Contains('未修改登录密码顾问数')))
+Write-Output ("APP_USER_FILTER_LOGIC=" + ($app1.Content.Contains("if (pf === 'default' && u.pwdChanged) return false;") -and $app1.Content.Contains("if (lf === 'high' && lc < 10) return false;")))
+Write-Output ("APP_USER_TODAY_FN=" + $app1.Content.Contains('function loginToday'))
+Write-Output ("SRV_USER_PWD_CHANGED=" + $sv.Contains('function pwdChanged(u)'))
+Write-Output ("SRV_USER_LOGIN_COUNT=" + $sv.Contains('u.loginCount = Number(u.loginCount || 0) + 1;'))
+Write-Output ("SRV_USER_DAY_BUCKET=" + $sv.Contains('function localDayStart(ts)'))
+Write-Output ("SRV_USER_FIELDS=" + ($sv.Contains('loginCount: Number(u.loginCount || 0)') -and $sv.Contains('pwdChanged: pwdChanged(u)')))
+Write-Output ("STORE_USER_MIRROR=" + ($st1.Content.Contains('function localPwdChanged(u)') -and $st1.Content.Contains('hit.loginCount = 
